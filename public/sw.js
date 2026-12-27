@@ -1,4 +1,4 @@
-const key = "krikbuzz-v1";
+const key = "krikbuzz-v2";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -8,6 +8,8 @@ self.addEventListener("install", (event) =>
       await cache.addAll([
         "/manifest.webmanifest",
         "/mark.svg",
+        "/icon-192.png",
+        "/icon-512.png",
         ...Array.from(
           html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g),
           (m) => m[1],
@@ -19,7 +21,14 @@ self.addEventListener("install", (event) =>
   ),
 );
 self.addEventListener("activate", (event) =>
-  event.waitUntil(self.clients.claim()),
+  event.waitUntil(
+    (async () => {
+      for (const old of await caches.keys())
+        if (old.startsWith("krikbuzz-") && old !== key)
+          await caches.delete(old);
+      await self.clients.claim();
+    })(),
+  ),
 );
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
@@ -43,6 +52,33 @@ self.addEventListener("fetch", (event) => {
       } catch {
         return (await cache.match(event.request)) || Response.error();
       }
+    })(),
+  );
+});
+
+self.addEventListener("push", (e) => {
+  if (!e.data) return;
+  const { title, body, seq } = e.data.json();
+  e.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      tag: "wicket-" + seq,
+      icon: "/mark.svg",
+      data: { seq },
+    }),
+  );
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(
+    (async () => {
+      const pages = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const match = pages.find((p) => new URL(p.url).pathname === "/");
+      if (match) return match.focus();
+      return self.clients.openWindow("/");
     })(),
   );
 });

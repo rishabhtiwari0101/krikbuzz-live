@@ -69,7 +69,38 @@ Socket messages use type ball, state, commentary, chat or leaderboard. Use only 
 - **Scoring.** Wides and no-balls add one extra and lock the over without advancing its legal count. The simplified simulator excludes byes, run-outs, no-ball bat runs and free hits. Ten wickets, 120 legal balls or a completed chase end an innings. Predictions use the same row lock, a unique constraint and transactional settlement. An unfinished over earns zero. Standings reset with each two-innings cycle.
 - **AI.** Only constrained intents can reach the statistical formatter. All numbers and names come from stored state. Unsupported questions are refused. Commentary runs after broadcast with a factual placeholder, validated template reuse and bounded concurrency. Free-tier estimates are process-local and reset on restart. The provider's free cap is authoritative. No model credentials means deterministic commentary, rule-based questions and a development-only word filter. Production chat fails closed with 503 on moderation outage. Abuse gives 422 and throttling gives 429.
 - **Offline.** The production service worker stores the public shell. Local storage keeps the latest public snapshot. Tokens stay in session storage. No private API responses are cached. Open once online before testing offline refresh.
-- **100,000 fans.** Socket buffers, bandwidth, serialization and reconnect queries are pressure points. Keep a single elected simulator writer, move fan-out to multiple hubs with Redis Pub/Sub, use durable SQL replay after missed messages, share rate-limit state, cache recent balls and isolate AI workers. Do not run multiple replicas of the current single-process simulator.
+- **100,000 fans.** Socket buffers, bandwidth, serialization and reconnect queries are pressure points. Keep a single elected simulator writer, add more Redis-backed WebSocket relays, use durable SQL replay after missed messages, share rate-limit state, cache recent balls and isolate AI workers. Do not run multiple replicas of the current single-process simulator.
+
+## Bonus features and evaluator checks
+
+The demo remains live and simulated. Scorecard shows the current innings and the last six completed innings. Each finished innings has a result or target and three highlights. Workers AI chooses three facts by index. The server renders all names, scores, rates and outcomes from the stored innings. If the model times out or returns invalid indices, a deterministic recap appears instead.
+
+The exact public Q&A interface works without a token and returns a single answer string. Both typed questions and the voice control use it.
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/matches/demo/ask -ContentType application/json -Body '{"question":"Who is the top scorer?"}'
+```
+
+| Additional route under /api/matches/demo | Purpose |
+| --- | --- |
+| GET /innings | Most recent six archived batting and bowling scorecards and recaps |
+| GET /summary | Latest summary and highlights, or null summary and empty list before the first innings ends |
+| GET /push/key | Public Web Push application key only |
+| POST /push | Save a browser subscription with endpoint and keys |
+| DELETE /push | Remove a subscription by endpoint |
+
+### Browser features
+
+- Generate deployment keys once with `npm run push:keys` in a private checkout. Keep VAPID_PRIVATE_KEY server-side and deploy the corresponding VAPID_PUBLIC_KEY. Configure VAPID_SUBJECT as an HTTPS contact page or mailto address. Keep the same keys across releases. Wicket alerts are opt-in and require notification permission and a secure origin. A subscription refreshes on app visits. Inactive subscriptions stop receiving alerts after 30 days and the server removes expired endpoints on HTTP 404/410.
+- Use Ask the match to dictate questions on browsers with SpeechRecognition, or type the same question. The browser handles voice processing. Use Read aloud to hear the answer. Microphone access is requested only after clicking Ask by voice.
+- Build and serve once online. The service worker caches the app shell and the browser stores public scores and six recent innings. Test an offline reload and then reconnect. Sign-in, posting, predictions and Q&A need a network connection.
+- Toggle night mode, share the score or filter the commentary for boundaries and wickets. The desktop sidebar plots recent runs per over.
+
+### Optional Redis scale-out
+
+Run the primary normally with REDIS_URL set and PRIMARY_URL unset. Start a second Node process with the same REDIS_URL, a separate PORT, and PRIMARY_URL set to the primary origin. Use a private Redis instance dedicated to this app, TLS for remote connections, and the same frontend build on both servers. The relay forwards API calls, buffers pub/sub messages while replaying missed balls and never seeds users, runs the simulator or sends duplicate push alerts. Keep only one primary. If the subscriber loses Redis, its clients reconnect to replay. Without Redis the original single-server mode remains available.
+
+Test with a separate disposable Redis database by setting TEST_REDIS_URL and running `npm run test:relay`. Do not set TEST_REDIS_URL on a deployed instance. Tests use isolated match data. For code rollback, the tag `before-bonuses` points to the verified pre-feature commit. Restore dependencies with `npm ci` and rebuild when switching versions. Database additions are additive.
 
 ## Checks
 

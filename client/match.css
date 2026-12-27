@@ -1,0 +1,505 @@
+/* Match centre */
+:root {
+  --ink: #f3f6fa;
+  --accent: #ff6946;
+}
+:root[data-theme="day"] {
+  --mint: #047064;
+  --dim: #5c6c76;
+  --card: #fff;
+  --line: #dbe1e1;
+  --ink: #152c38;
+  background: #f2f4f2;
+  color: var(--ink);
+  color-scheme: light;
+}
+header {
+  background: #102c37;
+  border: 0;
+  color: #fff;
+}
+.logo {
+  font-family: Georgia, serif;
+  letter-spacing: -1.3px;
+  font-size: 29px;
+  font-weight: bold;
+}
+.logo em {
+  color: #ff825f;
+  font-weight: bold;
+  margin-left: 6px;
+}
+.tools,
+.voice,
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tools button {
+  font-size: 13px;
+  padding: 10px;
+}
+.tools .signin {
+  background: #fff;
+  color: #162f3a;
+  border: 0;
+  border-radius: 6px;
+  padding-inline: 17px;
+}
+.tools .signin:hover:not(:disabled) {
+  background: #ffdecf;
+  color: #162f3a;
+}
+.tools .alertButton[aria-pressed="true"] {
+  color: #ffaf87;
+}
+.heading {
+  margin: 23px 0 19px;
+}
+.heading .eyebrow {
+  color: var(--mint);
+}
+h1 {
+  font-family: Georgia, serif;
+  font-weight: 700;
+  letter-spacing: -1.4px;
+  font-size: 36px;
+}
+h1 span {
+  font-weight: normal;
+  font-style: italic;
+  color: var(--dim);
+  font-size: 22px;
+}
+.badge.on {
+  color: #ffdfcf;
+  background: #692f2b;
+  border: none;
+}
+[data-theme="day"] .badge.on {
+  background: #ffe1d6;
+  color: #aa321c;
+}
+.heading button {
+  padding: 9px;
+  color: var(--dim);
+}
+.score,
+.panel,
+dialog {
+  border-radius: 12px;
+  box-shadow: 0 3px 7px #092a3405;
+}
+.hero {
+  background: linear-gradient(110deg, #0c2c3d, #183653 65%, #3a3854);
+}
+.stadium {
+  mask-image: linear-gradient(90deg, transparent, #000 43%);
+  width: 65%;
+  opacity: 1;
+}
+.hero small {
+  color: #c4d7ec;
+}
+[data-theme="day"] .stats {
+  background: white;
+}
+[data-theme="day"] .stats > div + div {
+  border-color: var(--line);
+}
+[data-theme="day"] .player {
+  color: #162f3a;
+}
+[data-theme="day"] .dot {
+  background: #e8eeee;
+  color: #415460;
+}
+[data-theme="day"] .d4 {
+  background: #dceffe;
+  color: #125bab;
+}
+[data-theme="day"] .d6 {
+  background: #e9e3ff;
+  color: #633bb8;
+}
+[data-theme="day"] .dW {
+  background: #ffe3db;
+  color: #b22f19;
+}
+[data-theme="day"] :is(.dWd, .dNb) {
+  background: #fff2d1;
+  color: #875000;
+}
+[data-theme="day"] :is(dialog, .answer, p b) {
+  color: var(--ink);
+}
+[data-theme="day"] :is(p, .question, nav button) {
+  color: #526571;
+}
+[data-theme="day"] :is(button:hover:not(:disabled)) {
+  background: #e2efeb;
+  color: #095a51;
+}
+[data-theme="day"] .tools button:hover:not(:disabled) {
+  background: #234755;
+  color: white;
+}
+[data-theme="day"] input {
+  background: #f8faf9;
+  color: var(--ink);
+  border-color: #cdd7dc;
+}
+[data-theme="day"] .primary,
+[data-theme="day"] .primary:hover:not(:disabled) {
+  background: #086d62;
+  color: white;
+}
+[data-theme="day"] .predict {
+  background: #e3f2ec;
+  border-color: #c0dcd0;
+}
+[data-theme="day"] .predict button {
+  background: #fff;
+  border-color: #a6caba;
+}
+[data-theme="day"] .predict button.chosen {
+  color: #fff;
+  background: #057063;
+}
+.predict button {
+  border-radius: 7px;
+}
+.predict h2,
+.feedtitle h2,
+.recap h2,
+.inner h2 {
+  font-family: Georgia, serif;
+  font-size: 21px;
+  line-height: 1.25;
+}
+.predict h2 svg,
+.feedtitle svg {
+  display: none;
+}
+nav {
+  padding: 0 14px;
+  justify-content: space-between;
+}
+nav button {
+  gap: 6px;
+  border-radius: 0;
+}
+nav button[aria-pressed="true"] {
+  color: var(--mint);
+}
+nav svg {
+  width: 16px;
+}
+.feedtitle {
+  padding: 20px 24px;
+}
+.filters {
+  gap: 3px;
+}
+.filters button {
+  color: var(--dim);
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 5px;
+}
+.filters button[aria-pressed="true"] {
+  color: var(--mint);
+  background: color-mix(in srgb, var(--mint) 10%, transparent);
+}
+.feed article {
+  border-left: 3px solid transparent;
+}
+.feed article.wicket {
+  border-left-color: #ed5a38;
+}
+.feed article.boundary {
+  border-left-color: #25a695;
+}
+.feed article > small:first-child {
+  font-weight: 650;
+}
+article .ml-auto {
+  white-space: nowrap;
+}
+.feed .more {
+  font-size: 14px;
+}
+.momentum button {
+  width: 100%;
+  justify-content: space-between;
+}
+.bars {
+  height: 110px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.bars > div {
+  flex: 1;
+  display: grid;
+  text-align: center;
+  gap: 3px;
+  font-size: 12px;
+  max-width: 40px;
+}
+.bars span {
+  background: #129283;
+  border-radius: 3px;
+}
+.bars span.active {
+  background: repeating-linear-gradient(115deg, #159b89 0 3px, #84cfb9 3px 6px);
+}
+.momentum i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin: 0 3px;
+}
+.recap h2 {
+  font-size: 18px;
+  line-height: 1.45;
+}
+.recap ul {
+  padding-left: 17px;
+  list-style: disc;
+  font-size: 14px;
+  margin: 10px 0 0;
+}
+.recap li {
+  margin-top: 6px;
+}
+.recap li::marker {
+  color: var(--accent);
+}
+.voice {
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.voice button {
+  color: var(--mint);
+  padding: 8px;
+  border: 1px solid var(--line);
+}
+.voice button[aria-pressed="true"] {
+  color: #dc4b31;
+}
+.scorecard table,
+.scorecard select {
+  width: 100%;
+  font-size: 14px;
+}
+.scorecard select {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  margin-bottom: 12px;
+}
+.scorecard caption {
+  text-align: left;
+  font:
+    bold 21px Georgia,
+    serif;
+  margin: 15px 0 8px;
+}
+.scorecard :is(td, th) {
+  text-align: right;
+  padding: 9px 5px;
+  border-bottom: 1px solid var(--line);
+}
+.scorecard th {
+  font-size: 12px;
+  color: var(--dim);
+  background: color-mix(in srgb, var(--line) 30%, transparent);
+}
+.scorecard :is(td, th):first-child {
+  text-align: left;
+}
+.scorecard td small {
+  font-size: 11px;
+  margin-left: 4px;
+}
+.toast {
+  background: #123442;
+  color: white;
+  box-shadow: 0 2px 20px #0002;
+  max-width: 95vw;
+  width: max-content;
+}
+@media (max-width: 1060px) {
+  nav button {
+    flex-direction: column;
+    padding: 12px 5px;
+    gap: 4px;
+  }
+}
+@media (max-width: 850px) {
+  .momentum {
+    display: none;
+  }
+  .hero {
+    min-height: 145px;
+  }
+  .stadium {
+    width: 62%;
+    opacity: 0.8;
+  }
+  .predict h2,
+  .feedtitle h2 {
+    font-size: 18px;
+  }
+}
+@media (max-width: 600px) {
+  .wrap {
+    width: 94%;
+  }
+  .logo {
+    font-size: 22px;
+  }
+  .logo img {
+    width: 25px;
+    margin-right: 6px;
+  }
+  .logo em {
+    margin-left: 4px;
+  }
+  .tools {
+    gap: 0;
+  }
+  .tools button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .tools .signin {
+    padding-inline: 9px;
+    max-width: 86px;
+    overflow-wrap: anywhere;
+  }
+  .tools .signin svg,
+  .alertButton span {
+    display: none;
+  }
+  h1 {
+    font-size: 25px;
+    letter-spacing: -1px;
+  }
+  h1 span {
+    font-size: 16px;
+    margin: 0;
+  }
+  .heading {
+    margin: 14px 2px 12px;
+  }
+  .heading .flex {
+    gap: 2px;
+  }
+  .heading .eyebrow {
+    margin: 0 0 4px;
+  }
+  .hero {
+    min-height: 128px;
+    padding: 17px 14px;
+  }
+  .hero .flex {
+    font-size: 12px;
+    gap: 11px;
+    flex-wrap: wrap;
+  }
+  .stadium {
+    width: 60%;
+    mask-image: linear-gradient(90deg, transparent, #0008 55%, #000b);
+    opacity: 0.83;
+  }
+  nav {
+    padding: 0 6px;
+    gap: 1px;
+  }
+  nav button {
+    font-size: clamp(10px, 2.95vw, 13px);
+    padding: 10px 2px;
+  }
+  .feedtitle {
+    padding: 14px 12px;
+  }
+  .filters button {
+    padding: 6px 7px;
+    font-size: 11px;
+  }
+  .teamLabel {
+    display: none;
+  }
+  article div {
+    min-width: 0;
+  }
+  article b {
+    font-size: 12px;
+  }
+  article p {
+    font-size: 13px;
+  }
+  .predict button {
+    height: 41px;
+  }
+  .stats .player {
+    gap: 3px;
+  }
+  .stats .dot {
+    font-size: 11px;
+  }
+  .inner article {
+    padding-left: 0;
+  }
+  .scorecard table {
+    font-size: 13px;
+  }
+}
+@media (max-width: 355px) {
+  .logo em,
+  .heading button,
+  .logo img {
+    display: none;
+  }
+  .stats > div {
+    padding: 0 7px;
+  }
+  .filters button {
+    padding: 5px;
+  }
+  .feedtitle h2 {
+    font-size: 16px;
+  }
+  nav {
+    padding: 0 4px;
+  }
+}
+
+.shortLabel {
+  display: none;
+}
+@media (max-width: 600px) {
+  nav {
+    display: grid;
+    grid-template-columns: 1fr 1.3fr 1fr 1fr 1fr;
+    align-items: stretch;
+  }
+  nav button {
+    white-space: nowrap;
+    font-size: 12px;
+    min-height: 57px;
+  }
+  .wideLabel {
+    display: none;
+  }
+  .shortLabel {
+    display: inline;
+  }
+}

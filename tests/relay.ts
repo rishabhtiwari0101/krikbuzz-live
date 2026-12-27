@@ -1,0 +1,57 @@
+﻿import assert from "node:assert/strict";
+import { once } from "node:events";
+import WebSocket from "ws";
+import { createApp } from "../server/app";
+import { replica } from "../server/relay";
+import type { Server } from "node:http";
+const url = process.env.TEST_REDIS_URL;
+if (!url) throw Error("Use a dedicated TEST_REDIS_URL");
+async function start(server: Server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw Error();
+  return "http://127.0.0.1:" + addr.port;
+}
+const primary = await createApp(true);
+const origin = await start(primary.server);
+const second = await replica(url, origin);
+const relayOrigin = await start(second.server);
+const socks: WebSocket[] = [];
+async function listen(host: string, n: number) {
+  const socket = new WebSocket(
+    host.replace("http:", "ws:") + "/ws?matchId=demo&since=" + n,
+  );
+  socks.push(socket);
+  const seen: number[] = [];
+  socket.on("message", (message) => {
+    const m = JSON.parse(message.toString());
+    if (m.type === "ball") seen.push(m.seq);
+  });
+  await once(socket, "open");
+  return seen;
+}
+try {
+  const a = await listen(origin, 0);
+  const b = await listen(relayOrigin, 0);
+  await primary.tick("4");
+  await primary.tick("W");
+  const c = await listen(relayOrigin, 1);
+  await primary.tick("6");
+  for (let i = 0; i < 80 && c.length < 2; i++)
+    await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(a, [1, 2, 3]);
+  assert.deepEqual(b, a);
+  assert.deepEqual(c, [2, 3]);
+  const question = await fetch(relayOrigin + "/api/matches/demo/ask", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ question: "What is the score?" }),
+  });
+  assert.match(((await question.json()) as { answer: string }).answer, /10\/1/);
+  console.log("Redis fan-out, replay and Ask route passed on two HTTP servers");
+} finally {
+  for (const s of socks) s.terminate();
+  await second.close();
+  await primary.close();
+}

@@ -1,3 +1,4 @@
+import { recap } from "./bonus";
 import { rate, overs, teams, type State, type Ball } from "../shared/cricket";
 import type { Query } from "./db";
 const env = process.env;
@@ -104,17 +105,17 @@ export async function ai(query: Query, testing: boolean) {
   );
   const pending = new Set<string>();
   let day = "",
-    usage = { comment: 0, chat: 0, ask: 0 };
+    usage = { comment: 0, chat: 0, ask: 0, summary: 0 };
   async function model(task: keyof typeof usage, prompt: string) {
     if (!enabled) return "";
     const today = new Date().toISOString().slice(0, 10);
     if (day !== today) {
       day = today;
-      usage = { comment: 0, chat: 0, ask: 0 };
+      usage = { comment: 0, chat: 0, ask: 0, summary: 0 };
     }
     const maximum =
       Number(env.AI_DAILY_NEURON_BUDGET || 10000) *
-      { comment: 0.4, chat: 0.3, ask: 0.25 }[task];
+      { comment: 0.4, chat: 0.3, ask: 0.25, summary: 0.05 }[task];
     const tokens = task === "comment" ? 64 : 16;
     // Conservative local estimate. The provider enforces the account cap.
     const cost =
@@ -274,5 +275,15 @@ export async function ai(query: Query, testing: boolean) {
     if (label === paraphrase || label === intent) return answer(s, label);
     return intent ? answer(s, intent) : refusal;
   }
-  return { enabled, commentary, moderate, ask };
+  async function summarize(s: State) {
+    const { facts } = recap(s);
+    const pick = await model(
+      "summary",
+      "Choose the three most telling facts for a cricket innings recap. Output exactly three different indices from 0 to 4 separated by commas, no other text. " +
+        facts.map((f, i) => i + " " + f).join(" "),
+    );
+    const { facts: unused, ...result } = recap(s, pick);
+    return result;
+  }
+  return { enabled, commentary, moderate, ask, summarize };
 }

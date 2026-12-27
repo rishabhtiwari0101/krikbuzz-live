@@ -1,3 +1,5 @@
+import { pushService, subscription, recap } from "./bonus";
+import { publisher } from "./relay";
 import "dotenv/config";
 import { DeliveryJournal } from "./journal";
 import express, { type RequestHandler } from "express";
@@ -30,6 +32,8 @@ export async function createApp(testing = false) {
   const db = await database(testing),
     q = db.query,
     bot = await ai(q, testing);
+  const push = pushService(q, testing);
+  const redis = await publisher(testing ? env.TEST_REDIS_URL : env.REDIS_URL);
   const app = express(),
     server = createServer(app);
   const hub = new WebSocketServer({ server, path: "/ws", maxPayload: 1024 });
@@ -103,6 +107,7 @@ export async function createApp(testing = false) {
   }
   function broadcast(data: any) {
     const msg = JSON.stringify(data);
+    redis?.publish(msg);
     for (const [ws, buffer] of sockets)
       if (buffer) {
         if (buffer.length > 500) ws.terminate();
@@ -158,6 +163,31 @@ export async function createApp(testing = false) {
   let chain = Promise.resolve(),
     closing = false;
   const jobs = new Set<Promise<void>>();
+  function background(work: Promise<void>) {
+    const task = work.catch(() =>
+      console.warn("Background task could not finish"),
+    );
+    jobs.add(task);
+    void task.finally(() => jobs.delete(task));
+  }
+  async function finishInnings(final: State) {
+    const summary = await bot.summarize(final);
+    await q(
+      "INSERT INTO summaries VALUES('demo',$1,$2,$3) ON CONFLICT DO NOTHING",
+      [final.cycle, final.innings, JSON.stringify(summary)],
+    );
+    broadcast({ type: "summary", summary });
+  }
+  // Recover the latest recap if the process stopped after archiving the innings.
+  if (!testing)
+    background(
+      (async () => {
+        const [last] = await q(
+          "SELECT i.state,s.recap FROM innings i LEFT JOIN summaries s USING(match,cycle,innings) WHERE i.match='demo' ORDER BY i.cycle DESC,i.innings DESC LIMIT 1",
+        );
+        if (last && !last.recap) await finishInnings(last.state);
+      })(),
+    );
   let synced = current.seq;
   async function persist(result: ReturnType<typeof deliver>) {
     const b = result.event;
@@ -210,6 +240,7 @@ export async function createApp(testing = false) {
         throw Error("Another writer owns the match");
     }
     synced = b.seq;
+    if (result.ended) background(finishInnings(result.final));
     const live = recent.find((event) => event.seq === b.seq);
     if (live?.commentary && live.commentary !== describe(b)) {
       await q("UPDATE balls SET commentary=$1 WHERE match='demo' AND seq=$2", [
@@ -252,6 +283,7 @@ export async function createApp(testing = false) {
       recent.push(b);
       if (recent.length > 250) recent.shift();
       broadcast(b);
+      if (b.isWicket) background(push.notify(b));
       broadcast({ type: "state", state: result.next });
       const task = bot
         .commentary(b)
@@ -364,6 +396,41 @@ export async function createApp(testing = false) {
   app.use(base, (req, _res, next) => {
     if (req.params.id !== "demo") fail(404, "Match not found");
     next();
+  });
+  app.get(base + "/push/key", (_, res) => res.json({ publicKey: push.key }));
+  app.post(base + "/push", async (req, res) => {
+    limited("push" + req.ip, 30, 60000);
+    if (!push.key) fail(503, "Push is not configured");
+    const { endpoint, keys } = subscription.parse(req.body);
+    await q(
+      "INSERT INTO push_subscriptions(endpoint,match,keys) VALUES($1,'demo',$2) ON CONFLICT(endpoint) DO UPDATE SET keys=excluded.keys,refreshed_at=now()",
+      [endpoint, JSON.stringify(keys)],
+    );
+    res.json({ subscribed: true });
+  });
+  app.delete(base + "/push", async (req, res) => {
+    const endpoint = push.endpoint.parse(req.body?.endpoint);
+    await q("DELETE FROM push_subscriptions WHERE endpoint=$1", [endpoint]);
+    res.json({ subscribed: false });
+  });
+  app.get(base + "/innings", async (req, res) => {
+    const rows = await q(
+      "SELECT i.state,s.recap FROM innings i LEFT JOIN summaries s USING(match,cycle,innings) WHERE i.match='demo' ORDER BY i.cycle DESC,i.innings DESC LIMIT 6",
+    );
+    res.json({
+      innings: rows.map(({ state, recap: saved }) => {
+        const { facts, ...fallback } = recap(state);
+        return { state, summary: saved || fallback };
+      }),
+    });
+  });
+  app.get(base + "/summary", async (_, res) => {
+    const [row] = await q(
+      "SELECT i.state,s.recap FROM innings i LEFT JOIN summaries s USING(match,cycle,innings) WHERE i.match='demo' ORDER BY i.cycle DESC,i.innings DESC LIMIT 1",
+    );
+    if (!row) return res.json({ summary: null, highlights: [] });
+    const { facts, ...fallback } = recap(row.state);
+    res.json(row.recap || fallback);
   });
   app.get(base, async (_, res) => {
     const s = current;
@@ -485,6 +552,7 @@ export async function createApp(testing = false) {
       await chain;
       await Promise.allSettled(jobs);
       await journal?.close();
+      redis?.close();
       await db.close();
     },
   };

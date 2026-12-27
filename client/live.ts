@@ -68,16 +68,30 @@ export function useMatch() {
         socket.onopen = async () => {
           backoff = 500;
           try {
-            const [snapshot, c, r] = await Promise.all([
-              api(base),
-              api(base + "/chat"),
-              api(base + "/leaderboard"),
-            ]);
-            if (socket !== ws || done) return;
+            const snapshot = await api(base);
+            if (socket !== ws || done || socket.readyState !== WebSocket.OPEN)
+              return;
             if (snapshot.state.seq >= current!.state.seq) update(snapshot);
-            chat(c.messages);
-            rank(r.leaderboard);
             setStatus("Live");
+            void api(base + "/chat")
+              .then(({ messages }) => {
+                if (socket === ws && !done)
+                  chat((prev) =>
+                    [
+                      ...new Map(
+                        [...messages, ...prev].map((m) => [m.id, m]),
+                      ).values(),
+                    ]
+                      .sort((a, b) => a.id - b.id)
+                      .slice(-50),
+                  );
+              })
+              .catch(() => {});
+            void api(base + "/leaderboard")
+              .then(({ leaderboard }) => {
+                if (socket === ws && !done) rank(leaderboard);
+              })
+              .catch(() => {});
           } catch {
             socket.close();
           }
@@ -105,6 +119,7 @@ export function useMatch() {
                 b.seq === m.seq ? { ...b, commentary: m.text } : b,
               ),
             });
+          if (m.type === "summary") window.dispatchEvent(new Event("summary"));
           if (m.type === "chat")
             chat((prev) => [
               ...prev.filter((c) => c.id !== m.message.id).slice(-49),

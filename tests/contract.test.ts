@@ -1,4 +1,4 @@
-﻿import { it, expect, beforeAll, afterAll, describe } from "vitest";
+import { it, expect, beforeAll, afterAll, describe } from "vitest";
 import request from "supertest";
 import { createApp } from "../server/app";
 import {
@@ -155,4 +155,43 @@ it("limits chat per user and filters abuse", async () => {
     .post(base + "/simulate")
     .set("Authorization", admin)
     .expect(200);
+});
+
+it("exposes the exact public Ask contract without a token", async () => {
+  const reply = await http()
+    .post("/api/matches/demo/ask")
+    .send({ question: "Who is the top scorer?" })
+    .expect(200);
+  expect(reply.body).toEqual({ answer: expect.any(String) });
+  await http()
+    .post(base + "/ask")
+    .send({ prompt: "score" })
+    .expect(400);
+  await http()
+    .post("/api/matches/missing/ask")
+    .send({ question: "score" })
+    .expect(404);
+});
+it("archives completed innings with three grounded highlights", async () => {
+  for (let i = 0; i < 10; i++) await instance.tick("W");
+  const r = await http()
+    .get(base + "/summary")
+    .expect(200);
+  expect(r.body.highlights).toHaveLength(3);
+  expect(r.body.summary).toContain("IND");
+  const entries = await http()
+    .get(base + "/innings")
+    .expect(200);
+  expect(entries.body.innings[0].state.wickets).toBe(10);
+  expect(entries.body.innings[0].summary.highlights).toEqual(r.body.highlights);
+});
+it("separates public push config from private data", async () => {
+  const key = await http()
+    .get(base + "/push/key")
+    .expect(200);
+  expect(key.body).toEqual({ publicKey: null });
+  await http()
+    .delete(base + "/push")
+    .send({ endpoint: "http://localhost:3000" })
+    .expect(400);
 });

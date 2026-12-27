@@ -1,3 +1,18 @@
+import {
+  Alerts,
+  Voice,
+  Share,
+  Scorecard,
+  Recap,
+  FormChart,
+  useInnings,
+} from "./features";
+import {
+  TableProperties,
+  Sun,
+  Moon,
+  MessageCircleQuestion,
+} from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -10,7 +25,6 @@ import {
   MessagesSquare,
   Radio,
   Send,
-  Sparkles,
   Target,
   Trophy,
   X,
@@ -27,15 +41,22 @@ import {
   type State,
 } from "../shared/cricket";
 import "./style.css";
+import "./match.css";
 function Stadium() {
   return (
     <svg
       className="stadium"
       viewBox="0 0 720 260"
-      preserveAspectRatio="xMidYMax slice"
+      preserveAspectRatio="none"
       aria-hidden
     >
       <defs>
+        <linearGradient id="sky" x2="0" y2="1">
+          <stop stopColor="#142c51" />
+          <stop offset=".31" stopColor="#9d5d78" />
+          <stop offset=".57" stopColor="#ffa267" />
+          <stop offset="1" stopColor="#ffe0a0" />
+        </linearGradient>
         <linearGradient id="field" x2="0" y2="1">
           <stop stopColor="#3eae88" />
           <stop offset="1" stopColor="#15516b" />
@@ -62,6 +83,22 @@ function Stadium() {
           <circle cx="3" cy="3" r="2.5" fill="white" />
         </pattern>
       </defs>
+      <rect width="720" height="260" fill="url(#sky)" />
+      <circle cx="440" cy="126" r="35" fill="#ffe7a6" />
+      <path
+        d="M0 110L130 135L250 113L285 126L310 107L350 122L380 115L433 136L476 112L497 118L550 80L565 98L640 55L720 110V250H0Z"
+        fill="#704862"
+      />
+      <path
+        d="M0 130L250 150L320 130L380 148L463 120L500 129L610 90L660 110L720 75V260H0Z"
+        fill="#352e4a"
+      />
+      <path
+        d="M370 75q5 -4 10 1q5 -6 11 -4M395 61q4 -2 7 1q3 -4 7 -2M340 85q4 -4 8 1q4 -4 8 -2"
+        fill="none"
+        stroke="#412f46"
+        strokeWidth="2"
+      />
       {[80, 270, 540, 715].map((x, i) => (
         <g
           key={x}
@@ -137,7 +174,7 @@ function Score({ s, balls }: { s: State; balls: Ball[] }) {
         <div className="relative">
           <div className="eyebrow">
             {s.innings === 1 ? "1st" : "2nd"} innings <span> / </span>{" "}
-            {s.target ? "Target " + s.target : "India batting"}
+            {s.target ? "Australia chasing " + s.target : "India batting"}
           </div>
           <div className="team" aria-live="polite" aria-atomic="true">
             <span className={"flag f" + s.innings} /> {teams[s.innings - 1]}{" "}
@@ -152,6 +189,16 @@ function Score({ s, balls }: { s: State; balls: Ball[] }) {
             <span>
               CRR <b>{rate(s)}</b>
             </span>
+            {s.target > 0 && (
+              <span>
+                RRR{" "}
+                <b>
+                  {(((s.target - s.runs) * 6) / (120 - s.legalBalls)).toFixed(
+                    2,
+                  )}
+                </b>
+              </span>
+            )}
             {s.target > 0 && (
               <span>
                 Need <b>{s.target - s.runs}</b> off <b>{120 - s.legalBalls}</b>
@@ -285,10 +332,29 @@ function Login({
     </dialog>
   );
 }
-const tabs = ["Live feed", "Fan chat", "Rankings", "Ask AI"];
-const icons = [Radio, MessagesSquare, Trophy, Sparkles];
+const tabs = [
+  "Live feed",
+  "Fan chat",
+  "Rankings",
+  "Ask the match",
+  "Scorecard",
+];
+const icons = [
+  Radio,
+  MessagesSquare,
+  Trophy,
+  MessageCircleQuestion,
+  TableProperties,
+];
 function App() {
   const { data, status, messages, leaders } = useMatch();
+  const history = useInnings(data?.state);
+  const [filter, setFilter] = useState("All");
+  const [dark, theme] = useState(localStorage.getItem("theme") === "night");
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "night" : "day";
+    localStorage.setItem("theme", dark ? "night" : "day");
+  }, [dark]);
   const [name, user] = useState(sessionStorage.getItem("user")),
     [login, show] = useState(false),
     [tab, select] = useState(0);
@@ -306,6 +372,7 @@ function App() {
     [text, write] = useState(""),
     [answer, reply] = useState(""),
     [more, expand] = useState(false);
+  const [asked, remember] = useState("");
   const s = data?.state,
     t = s && predictFor(s),
     windowId = [s?.cycle, t?.innings, t?.over].join("-");
@@ -327,12 +394,23 @@ function App() {
       ignore = true;
     };
   }, [windowId, name, status]);
+  useEffect(() => {
+    if (error) {
+      const id = setTimeout(() => alert(""), 5500);
+      return () => clearTimeout(id);
+    }
+  }, [error]);
   function logout() {
     sessionStorage.clear();
     user(null);
   }
   async function action(kind: string, value: string) {
     if (!name && kind !== "ask") return show(true);
+    if (busy) return;
+    if (kind === "ask") {
+      remember(value);
+      reply("");
+    }
     wait(true);
     alert("");
     try {
@@ -367,28 +445,38 @@ function App() {
             <img src="/mark.svg" width="33" alt="" />
             krikbuzz <em>live</em>
           </div>
-          <button
-            className="signin"
-            aria-label={name ? "Sign out" : "Sign in"}
-            onClick={name ? logout : () => show(true)}
-          >
-            {name ? (
-              <>
-                {name.slice(0, 16)} <LogOut size={16} />
-              </>
-            ) : (
-              <>
-                <LogIn size={16} /> Sign in
-              </>
-            )}
-          </button>
+          <div className="tools">
+            <Alerts notify={alert} />
+            <button
+              aria-label={dark ? "Day mode" : "Night mode"}
+              title={dark ? "Day mode" : "Night mode"}
+              onClick={() => theme(!dark)}
+            >
+              {dark ? <Sun size={19} /> : <Moon size={18} />}
+            </button>
+            <button
+              className="signin"
+              aria-label={name ? "Sign out" : "Sign in"}
+              onClick={name ? logout : () => show(true)}
+            >
+              {name ? (
+                <>
+                  {name.slice(0, 16)} <LogOut size={16} />
+                </>
+              ) : (
+                <>
+                  <LogIn size={16} /> Sign in
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </header>
       {data && (
         <div className="mini">
           <span>
             {teams[data.state.innings - 1]} {data.state.runs}/
-            {data.state.wickets} ? {overs(data.state.legalBalls)} ov
+            {data.state.wickets} {"\u00b7"} {overs(data.state.legalBalls)} ov
           </span>
           <em>{status}</em>
         </div>
@@ -396,18 +484,21 @@ function App() {
       <main className="wrap">
         <div className="heading">
           <div>
-            <div className="eyebrow">T20 • Demo match</div>
+            <div className="eyebrow">T20 &middot; Demo match {s?.cycle}</div>
             <h1>
               India <span>vs</span> Australia
             </h1>
           </div>
-          <span
-            role="status"
-            className={"badge " + (status === "Live" ? "on" : "")}
-          >
-            <i />
-            {status}
-          </span>
+          <div className="flex items-center gap-4">
+            {s && <Share s={s} notify={alert} />}
+            <span
+              role="status"
+              className={"badge " + (status === "Live" ? "on" : "")}
+            >
+              <i />
+              {status}
+            </span>
+          </div>
         </div>
         {status !== "Live" && data && (
           <p>
@@ -459,9 +550,15 @@ function App() {
                     <p>Predictions reopen next match.</p>
                   )}
                 </section>
+                <FormChart balls={data.balls} s={s} open={() => select(4)} />
+                {history[0] && (
+                  <section className="panel desktop">
+                    <Recap entry={history[0]} />
+                  </section>
+                )}
                 <section className="panel desktop">
                   <h2>
-                    <Sparkles /> Ask the match
+                    <MessageCircleQuestion /> Ask the match
                   </h2>
                   {[
                     "Who is the top scorer?",
@@ -483,12 +580,14 @@ function App() {
                 </section>
               </aside>
               <section className="panel feed">
-                <nav>
-                  {tabs.map((label, i) => {
+                <nav aria-label="Match sections">
+                  {[0, 4, 1, 2, 3].map((i) => {
+                    const label = tabs[i];
                     const Icon = icons[i];
                     return (
                       <button
                         key={label}
+                        aria-label={label}
                         aria-pressed={tab === i}
                         onClick={() => {
                           select(i);
@@ -497,25 +596,63 @@ function App() {
                         }}
                       >
                         <Icon size={17} />
-                        {label}
+                        <span className="wideLabel">{label}</span>
+                        <span className="shortLabel">
+                          {["Feed", "Chat", "Ranks", "Ask", "Scorecard"][i]}
+                        </span>
                       </button>
                     );
                   })}
                 </nav>
-                {tab === 0 ? (
+                {tab === 4 ? (
+                  <Scorecard s={s} history={history} />
+                ) : tab === 0 ? (
                   <div>
                     <div className="feedtitle">
                       <h2>
                         <Activity /> Ball by ball
                       </h2>
-                      <small>Newest first</small>
+                      <div className="filters">
+                        {["All", "4s & 6s", "Wickets"].map((f) => (
+                          <button
+                            key={f}
+                            aria-pressed={filter === f}
+                            onClick={() => setFilter(f)}
+                          >
+                            {f}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     {!data.balls.length && <p>Waiting for the first ball…</p>}
+                    {filter !== "All" &&
+                      !data.balls.some((b) =>
+                        filter === "Wickets" ? b.isWicket : b.runs >= 4,
+                      ) && (
+                        <p className="inner">
+                          No {filter === "Wickets" ? "wickets" : "boundaries"}{" "}
+                          in the last {data.balls.length} balls.
+                        </p>
+                      )}
                     {data.balls
+                      .filter(
+                        (b) =>
+                          filter === "All" ||
+                          (filter === "Wickets" ? b.isWicket : b.runs >= 4),
+                      )
                       .slice(more ? -60 : -12)
                       .reverse()
                       .map((b) => (
-                        <article key={b.seq}>
+                        <article
+                          key={b.seq}
+                          className={
+                            b.isWicket
+                              ? "wicket"
+                              : b.runs >= 4
+                                ? "boundary"
+                                : ""
+                          }
+                        >
                           <small>
                             {b.over - 1}.{b.ball}
                           </small>
@@ -527,15 +664,23 @@ function App() {
                             <p>{b.commentary}</p>
                           </div>
                           <small className="ml-auto">
+                            <span className="teamLabel">
+                              {teams[b.innings - 1]}{" "}
+                            </span>
                             {b.score.runs}/{b.score.wickets}
                           </small>
                         </article>
                       ))}
-                    {!more && data.balls.length > 12 && (
-                      <button className="more" onClick={() => expand(true)}>
-                        Earlier balls <ChevronDown size={16} />
-                      </button>
-                    )}
+                    {!more &&
+                      data.balls.filter(
+                        (b) =>
+                          filter === "All" ||
+                          (filter === "Wickets" ? b.isWicket : b.runs >= 4),
+                      ).length > 12 && (
+                        <button className="more" onClick={() => expand(true)}>
+                          Earlier balls <ChevronDown size={16} />
+                        </button>
+                      )}
                   </div>
                 ) : tab === 2 ? (
                   <div className="inner">
@@ -570,6 +715,14 @@ function App() {
                         >
                           Who is the top scorer? <ArrowRight size={15} />
                         </button>
+                        <Voice
+                          ask={(v) => action("ask", v)}
+                          disabled={busy || status !== "Live"}
+                          answer={answer}
+                          notify={alert}
+                        />
+                        {asked && <b>{asked}</b>}
+                        {busy && <p role="status">Checking the scorecard...</p>}
                         {answer && (
                           <p role="status" className="answer">
                             {answer}

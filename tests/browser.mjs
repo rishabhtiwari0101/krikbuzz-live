@@ -1,22 +1,36 @@
-﻿import { chromium } from "playwright-core";
+import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   const context = await browser.newContext({
     viewport: { width: 1380, height: 960 },
   });
+  // Exercise the microphone callback without recording a real user.
+  await context.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() {
+        this.onresult({ results: [[{ transcript: "What is the run rate?" }]] });
+        this.onend();
+      }
+      abort() {}
+    };
+  });
   const page = await context.newPage();
   page.on("pageerror", (e) => console.error(e));
-  await page.goto("http://localhost:3000");
+  await page.goto(process.env.BROWSER_URL || "http://127.0.0.1:3000");
   await page.locator(".badge.on").waitFor();
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.waitForFunction(
+    async () => !!(await navigator.serviceWorker.getRegistration())?.active,
+    undefined,
+    { timeout: 10000 },
+  );
   await page.screenshot({ path: ".browser/desktop.png" });
   await page.setViewportSize({ width: 360, height: 800 });
   await page.screenshot({ path: ".browser/mobile.png" });
   assert(
     await page.evaluate(() => document.documentElement.scrollWidth <= 360),
   );
-  await page.locator("header button").click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByText("New here?", { exact: false }).click();
   await page.getByPlaceholder("Display name").fill("Tester");
   await page
@@ -25,19 +39,46 @@ try {
   await page.getByPlaceholder("Password", { exact: false }).fill("example123");
   await page.locator("dialog .primary").click();
   await page.getByText("Tester").first().waitFor();
-  await page.getByText("Fan chat", { exact: true }).first().click();
+  await page
+    .getByRole("button", { name: "Fan chat", exact: true })
+    .first()
+    .click();
   await page.getByLabel("Message").fill("Nice innings!");
   await page.getByLabel("Send").click();
   await page.getByText("Nice innings!", { exact: false }).waitFor();
-  await page.getByText("Ask AI", { exact: true }).click();
+  await page
+    .getByRole("button", { name: "Ask the match", exact: true })
+    .click();
   await page.getByLabel("Question").fill("What is the score?");
   await page.getByLabel("Send").click();
   await page.locator(".answer").waitFor();
+  const response = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/matches/demo/ask") &&
+      r.request().postDataJSON()?.question === "What is the run rate?",
+  );
+  await page.getByRole("button", { name: "Ask by voice" }).click();
+  assert.equal((await response).status(), 200);
+  await page
+    .locator(".answer")
+    .filter({ hasText: "Current run rate" })
+    .waitFor();
+  await page.getByRole("button", { name: "Read aloud" }).waitFor();
+
+  await page.getByRole("button", { name: "Night mode" }).click();
+  await page.screenshot({ path: ".browser/night.png" });
+  await page.getByRole("button", { name: "Day mode" }).click();
+  await page.getByRole("button", { name: "Scorecard", exact: true }).click();
+  await page.locator("table").first().waitFor();
+  assert.equal(await page.locator("table").count(), 2);
+  await page.screenshot({ path: ".browser/scorecard.png" });
   await context.setOffline(true);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page
     .getByText("Saved score", { exact: false })
     .waitFor({ timeout: 10000 });
+  await page.getByRole("button", { name: "Scorecard", exact: true }).click();
+  await page.locator("table").first().waitFor();
   await context.setOffline(false);
   await page.locator(".badge.on").waitFor();
   console.log(
