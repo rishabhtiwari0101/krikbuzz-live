@@ -1,0 +1,143 @@
+import { useEffect, useState } from "react";
+import type { State, Ball, Chat, Rank } from "../shared/cricket";
+export const base = "/matches/demo";
+export async function api(path: string, data?: unknown) {
+  const token = sessionStorage.getItem("token");
+  const res = await fetch("/api" + path, {
+    method: data ? "POST" : "GET",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    body: data ? JSON.stringify(data) : undefined,
+    signal: AbortSignal.timeout(10000),
+  });
+  const json = await res.json();
+  if (!res.ok) throw Error(json.error || "Request failed");
+  return json;
+}
+type Snapshot = { state: State; balls: Ball[]; updatedAt: number; ai: boolean };
+function read(): Snapshot | null {
+  try {
+    return JSON.parse(localStorage.getItem("score") || "null");
+  } catch {
+    return null;
+  }
+}
+export function useMatch() {
+  const [data, set] = useState(read),
+    [status, setStatus] = useState("Connecting"),
+    [messages, chat] = useState<Chat[]>([]),
+    [leaders, rank] = useState<Rank[]>([]);
+  useEffect(() => {
+    let current = read(),
+      done = false,
+      ws: WebSocket | undefined,
+      timer: number,
+      backoff = 500;
+    function update(change: Partial<Snapshot>) {
+      if (!current || done) return;
+      current = { ...current, ...change };
+      set(current);
+      try {
+        localStorage.setItem("score", JSON.stringify(current));
+      } catch {}
+    }
+    function retry() {
+      if (done) return;
+      setStatus(navigator.onLine ? "Reconnecting" : "Offline");
+      clearTimeout(timer);
+      timer = window.setTimeout(connect, backoff);
+      backoff = Math.min(backoff * 2, 8000);
+    }
+    async function connect() {
+      try {
+        if (!current) {
+          const snapshot = await api(base);
+          current = snapshot;
+          update(snapshot);
+        }
+        if (done || !current) return;
+        const socket = (ws = new WebSocket(
+          (location.protocol === "https:" ? "wss://" : "ws://") +
+            location.host +
+            "/ws?matchId=demo&since=" +
+            current.state.seq,
+        ));
+        let last = current.state.seq;
+        socket.onopen = async () => {
+          backoff = 500;
+          try {
+            const [snapshot, c, r] = await Promise.all([
+              api(base),
+              api(base + "/chat"),
+              api(base + "/leaderboard"),
+            ]);
+            if (socket !== ws || done) return;
+            if (snapshot.state.seq >= current!.state.seq) update(snapshot);
+            chat(c.messages);
+            rank(r.leaderboard);
+            setStatus("Live");
+          } catch {
+            socket.close();
+          }
+        };
+        socket.onmessage = (e) => {
+          if (done || !current || socket !== ws) return;
+          const m = JSON.parse(e.data);
+          if (m.type === "ball") {
+            if (m.seq <= last) return;
+            if (m.seq !== last + 1) return socket.close();
+            last = m.seq;
+            if (m.seq > current.state.seq)
+              update({
+                balls: [
+                  ...current.balls.filter((b) => b.seq < m.seq).slice(-59),
+                  m,
+                ],
+              });
+          }
+          if (m.type === "state" && m.state.seq >= current.state.seq)
+            update({ state: m.state, updatedAt: Date.now() });
+          if (m.type === "commentary")
+            update({
+              balls: current.balls.map((b) =>
+                b.seq === m.seq ? { ...b, commentary: m.text } : b,
+              ),
+            });
+          if (m.type === "chat")
+            chat((prev) => [
+              ...prev.filter((c) => c.id !== m.message.id).slice(-49),
+              m.message,
+            ]);
+          if (m.type === "leaderboard") rank(m.leaderboard);
+        };
+        socket.onclose = (e) => {
+          if (e.code === 1008) current = null;
+          retry();
+        };
+      } catch {
+        retry();
+      }
+    }
+    function wake() {
+      clearTimeout(timer);
+      if (!ws || ws.readyState === WebSocket.CLOSED) void connect();
+    }
+    function offline() {
+      setStatus("Offline");
+      ws?.close();
+    }
+    window.addEventListener("online", wake);
+    window.addEventListener("offline", offline);
+    void connect();
+    return () => {
+      done = true;
+      clearTimeout(timer);
+      ws?.close();
+      window.removeEventListener("online", wake);
+      window.removeEventListener("offline", offline);
+    };
+  }, []);
+  return { data, status, messages, leaders };
+}
