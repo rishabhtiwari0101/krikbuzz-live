@@ -9,7 +9,9 @@ try {
   await context.addInitScript(() => {
     window.SpeechRecognition = class {
       start() {
-        this.onresult({ results: [[{ transcript: "What is the run rate?" }]] });
+        this.onresult({
+          results: [[{ transcript: "Top scorer by match currently" }]],
+        });
         this.onend();
       }
       abort() {}
@@ -55,14 +57,17 @@ try {
   const response = page.waitForResponse(
     (r) =>
       r.url().endsWith("/api/matches/demo/ask") &&
-      r.request().postDataJSON()?.question === "What is the run rate?",
+      r.request().postDataJSON()?.question === "Top scorer by match currently",
   );
   await page.getByRole("button", { name: "Ask by voice" }).click();
   assert.equal((await response).status(), 200);
-  await page
-    .locator(".answer")
-    .filter({ hasText: "Current run rate" })
-    .waitFor();
+  await page.locator(".answer").filter({ hasText: "the match" }).waitFor();
+  assert.equal(
+    (await page.locator("body").innerText()).split(
+      "Top scorer by match currently",
+    ).length - 1,
+    1,
+  );
   await page.getByRole("button", { name: "Read aloud" }).waitFor();
 
   await page.getByRole("button", { name: "Night mode" }).click();

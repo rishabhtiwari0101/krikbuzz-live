@@ -561,7 +561,7 @@ function App() {
                     <MessageCircleQuestion /> Ask the match
                   </h2>
                   {[
-                    "Who is the top scorer?",
+                    "Who is the top scorer in the match?",
                     "How many sixes?",
                     "What is the run rate?",
                   ].map((q) => (
@@ -704,16 +704,17 @@ function App() {
                     {tab === 3 && (
                       <>
                         <p>
-                          Ask about this innings, its top scorer, boundaries,
-                          run rate or the last over.
+                          Ask about the whole match, either innings, a batter,
+                          or the chase.
                         </p>
                         <button
                           className="question"
                           onClick={() =>
-                            action("ask", "Who is the top scorer?")
+                            action("ask", "Who is the top scorer in the match?")
                           }
                         >
-                          Who is the top scorer? <ArrowRight size={15} />
+                          Who is the top scorer in the match?{" "}
+                          <ArrowRight size={15} />
                         </button>
                         <Voice
                           ask={(v) => action("ask", v)}

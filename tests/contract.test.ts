@@ -184,6 +184,12 @@ it("archives completed innings with three grounded highlights", async () => {
     .expect(200);
   expect(entries.body.innings[0].state.wickets).toBe(10);
   expect(entries.body.innings[0].summary.highlights).toEqual(r.body.highlights);
+  const leader = await http()
+    .post(base + "/ask")
+    .send({ question: "Top scorer by match currently" })
+    .expect(200);
+  expect(leader.body.answer).toContain("the match");
+  expect(leader.body.answer).toMatch(/Sharma|Kumar/);
 });
 it("separates public push config from private data", async () => {
   const key = await http()

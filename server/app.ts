@@ -84,6 +84,21 @@ export async function createApp(testing = false) {
   // Only this simulator writes balls. Serve reconnect bursts without competing
   // with the next delivery for database connections.
   let current = await state();
+  // Keep the first scorecard available during a chase, including after restart
+  // and while the durable queue is still syncing the innings change.
+  let first: State | undefined =
+    current.innings === 2
+      ? (
+          await q(
+            "SELECT state FROM innings WHERE match='demo' AND cycle=$1 AND innings=1",
+            [current.cycle],
+          )
+        )[0]?.state
+      : undefined;
+  function advance(r: ReturnType<typeof deliver>) {
+    if (r.ended) first = r.final.innings === 1 ? r.final : undefined;
+    current = r.next;
+  }
   const recent = await balls(Math.max(0, current.seq - 250), current.seq);
   async function replay(since: number, until: number, limit = 2147483647) {
     const tail = recent.filter((b) => b.seq > since && b.seq <= until);
@@ -265,7 +280,7 @@ export async function createApp(testing = false) {
     if (r.event.seq <= current.seq) continue;
     if (r.event.seq !== current.seq + 1)
       throw Error("Gap in pending deliveries");
-    current = r.next;
+    advance(r);
     recent.push({ ...r.event, commentary: describe(r.event) });
     if (recent.length > 250) recent.shift();
   }
@@ -278,7 +293,7 @@ export async function createApp(testing = false) {
       const b = result.event;
       if (journal) journal.append(result);
       else await persist(result);
-      current = result.next;
+      advance(result);
       b.commentary = describe(b);
       recent.push(b);
       if (recent.length > 250) recent.shift();
@@ -518,6 +533,7 @@ export async function createApp(testing = false) {
       answer: await bot.ask(
         current,
         z.string().trim().min(1).max(250).parse(req.body.question),
+        { first, lastBall: recent.at(-1) },
       ),
     });
   });

@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   Bell,
   BellRing,
@@ -121,8 +121,7 @@ export function Voice({
 }) {
   const recognition = useRef<Recognition | null>(null);
   const [listening, listen] = useState(false),
-    [speaking, speak] = useState(false),
-    [heard, transcript] = useState("");
+    [speaking, speak] = useState(false);
   const w = window as VoiceWindow;
   const Speech = w.SpeechRecognition || w.webkitSpeechRecognition;
   useEffect(
@@ -152,7 +151,7 @@ export function Voice({
     };
     r.onresult = (e) => {
       const question = e.results[0][0].transcript.trim();
-      transcript(question);
+
       if (question) ask(question);
     };
     try {
@@ -197,7 +196,6 @@ export function Voice({
           {speaking ? "Stop" : "Read aloud"}
         </button>
       )}
-      {heard && <small className="w-full">You asked “{heard}”</small>}
     </div>
   );
 }

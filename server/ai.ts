@@ -1,6 +1,8 @@
 import { providers } from "./providers";
 import { recap } from "./bonus";
-import { rate, overs, teams, type State, type Ball } from "../shared/cricket";
+import { type State, type Ball } from "../shared/cricket";
+import { questions } from "./questions";
+export { answer } from "./questions";
 import type { Query } from "./db";
 const env = process.env;
 const fallback: Record<string, string> = {
@@ -17,84 +19,6 @@ const fallback: Record<string, string> = {
 export function describe(b: Ball, line = fallback[b.outcome]) {
   return line.replaceAll("{bat}", b.batter).replaceAll("{bowl}", b.bowler);
 }
-const refusal = "I can't answer that from the available match data.";
-const intents: [RegExp, string][] = [
-  [
-    /^(?:who (?:is|was) |who's )?(?:the )?(?:top|highest|leading)(?: run)? scorer$|^who (?:has )?scored (?:the )?most runs$/,
-    "top",
-  ],
-  [
-    /^(?:what is |what's |show |tell me )?(?:the )?(?:current |live |match )?score$/,
-    "score",
-  ],
-  [/^(?:what is |what's )?(?:the )?(?:current )?(?:run rate|crr)$/, "rate"],
-  [
-    /^(?:who (?:has )?(?:taken |took |got )?(?:the )?most wickets|top wicket taker)$/,
-    "wickets",
-  ],
-  [
-    /^(?:how many |total )?(?:sixes|fours|boundaries)(?: and (?:sixes|fours))?(?: have been hit| so far)?$/,
-    "boundaries",
-  ],
-  [
-    /^(?:what happened (?:in )?(?:the )?|runs in (?:the )?)?(?:last|previous) over$/,
-    "last",
-  ],
-  [
-    /^(?:how many )?runs (?:are )?(?:required|needed|left)(?: to win)?$/,
-    "target",
-  ],
-];
-export function answer(s: State, intent: string) {
-  const bat = s.bat.filter((b) => b.balls).sort((a, b) => b.runs - a.runs)[0],
-    bowler = [...s.bowl].sort((a, b) => b.wickets - a.wickets)[0];
-  switch (intent) {
-    case "top":
-      return bat
-        ? bat.name +
-            " leads this innings with " +
-            bat.runs +
-            " runs from " +
-            bat.balls +
-            (bat.balls === 1 ? " ball." : " balls.")
-        : refusal;
-    case "score":
-      return (
-        teams[s.innings - 1] +
-        " are " +
-        s.runs +
-        "/" +
-        s.wickets +
-        " in " +
-        overs(s.legalBalls) +
-        " overs."
-      );
-    case "rate":
-      return "Current run rate is " + rate(s) + " runs per over.";
-    case "wickets":
-      return bowler.wickets
-        ? bowler.name + " leads with " + bowler.wickets + " wickets."
-        : "No wickets yet this innings.";
-    case "boundaries":
-      return (
-        "This innings has " + s.fours + " fours and " + s.sixes + " sixes."
-      );
-    case "last":
-      return s.lastOver === null
-        ? refusal
-        : "The last completed over produced " + s.lastOver + " runs.";
-    case "target":
-      return s.target
-        ? s.target -
-            s.runs +
-            " runs needed from " +
-            (120 - s.legalBalls) +
-            " balls."
-        : refusal;
-    default:
-      return refusal;
-  }
-}
 export async function ai(query: Query, testing: boolean) {
   const { enabled, model, status } = providers(testing ? {} : env);
   const cache = new Map<string, string[]>(
@@ -102,7 +26,7 @@ export async function ai(query: Query, testing: boolean) {
   );
   const pending = new Set<string>();
   const refreshAfter = new Map<string, number>();
-  const intentCache = new Map<string, string>();
+  const ask = questions(model);
   function validLine(key: string, line: string) {
     const markers =
       line
@@ -203,36 +127,6 @@ export async function ai(query: Query, testing: boolean) {
       : /^BLOCK[.]?$/i.test(result)
         ? false
         : null;
-  }
-  async function ask(s: State, question: string) {
-    const normalized = question
-      .toLowerCase()
-      .trim()
-      .replace(/[?.!]+$/, "")
-      .replace(/\s+/g, " ");
-    const intent = intents.find(([re]) => re.test(normalized))?.[1];
-    const phrase = normalized
-      .replace(
-        /^(can you |could you )?(please )?(give|tell|show) (me|us) (the )?/,
-        "",
-      )
-      .replace(/ (please|right now|at the moment)$/, "");
-    const paraphrase = intents.find(([pattern]) => pattern.test(phrase))?.[1];
-    if (!intent && !paraphrase) return refusal;
-    const expected = intent || paraphrase!;
-    const known = intentCache.get(normalized);
-    if (known) return answer(s, known);
-    const result = await model(
-      "ask",
-      "Classify this current innings question. Return only top (top scorer), score, rate, wickets (most wickets), boundaries, last (last over), target (runs needed) or unknown. " +
-        JSON.stringify(question),
-      (value) =>
-        value.toLowerCase() === expected || value.toLowerCase() === "unknown",
-    );
-    const label = result.trim().toLowerCase();
-    if (label === expected && intentCache.size < 256)
-      intentCache.set(normalized, label);
-    return answer(s, expected);
   }
   async function summarize(s: State) {
     const { facts } = recap(s);
