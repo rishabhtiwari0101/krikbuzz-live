@@ -1,0 +1,77 @@
+# Krikbuzz Live
+
+India vs Australia, simulated T20. One Node process hosts the web app, JSON API, WebSocket room and a delivery every 2.5 seconds. The teams and match are fictional.
+
+## Run locally
+
+Use Node 24 and npm. From the project root run
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Open http://localhost:3000. In Windows PowerShell use npm.cmd if your execution policy blocks npm.ps1. For hot reload run `npm run dev:api` and `npm run dev` in separate terminals. Only run one backend per data directory.
+
+No local database credentials are needed. Development uses PGlite (embedded PostgreSQL) in .data unless DATABASE_URL is set. The SQL schema and queries are shared with hosted PostgreSQL through node-postgres. Copy .env.example to .env to customize. Set a long, random JWT_SECRET to keep sessions valid after restart. Otherwise development uses a temporary secret. Set ADMIN_EMAIL and ADMIN_PASSWORD before first launch for the admin role. Never commit secrets or use the test accounts outside tests.
+
+## Deploy on the free plans
+
+1. Create a Supabase Free project. Keep the database password private. Use its direct PostgreSQL connection URI with TLS, URL-encoding password characters. Direct connectivity may require IPv6. For IPv4 use a session connection supporting session-level SET search_path. The app checks the effective schema and refuses to create its tables in public. The database user needs permission to create the krikbuzz schema and tables. Keep that schema outside Supabase's Data API.
+2. Create a Cloudflare Workers AI token with inference permissions. Use the account ID and token only in the backend environment. Leave billing on the free plan.
+3. Connect this repository to one Railway service on the free plan. Use Node 24, one replica, and the included railway.toml. Set NODE_ENV=production, DATABASE_URL, JWT_SECRET (at least 32 random characters), ADMIN_EMAIL, ADMIN_PASSWORD, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN. Let Railway supply PORT. Verify outbound connectivity during the trial. Set FRESH_COMMENTARY=true during evaluation if quota permits.
+4. Generate the Railway domain. Check /api/health, then /api/matches/demo twice three seconds apart. Confirm state.seq increases, ai is true, chat accepts a safe message and rejects abuse, and commentary updates. Run `npm run load -- https://YOUR-DOMAIN` against your own instance.
+5. Monitor the account usage dashboards, database size and application logs. Keep paid upgrades disabled. Resource exhaustion, sleeping and quota limits can interrupt this demo. At 34,560 balls per day, storage will eventually fill. No history is automatically deleted. Export before reaching the limit. Never claim continuous hosting from a capped free tier.
+6. If Railway cannot reach the external services, Render Free can run the same build and start commands. Its idle suspension will interrupt the simulator. For an attended local demo use an approved temporary tunnel only with production auth, moderation and database settings.
+
+## Contract
+
+Health, auth, matches and the stream
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | /api/health | status ok |
+| POST | /api/auth/signup | email, password (6–72 bytes with at least 6 characters), name → token and user |
+| POST | /api/auth/login | email, password → token and user |
+| GET | /api/matches | matches array in the matches property |
+| GET | /api/matches/demo | state, recent balls, AI configuration flag, server timestamp |
+| WS | /ws?matchId=demo&since=42 | Replays seq > 42 before joining live traffic |
+
+Under /api/matches/demo the following routes are available. Send JSON and use Authorization Bearer with the token for protected actions.
+
+| Method | Suffix | Behavior |
+| --- | --- | --- |
+| GET | /balls?since=42 | Ascending exclusive replay in balls |
+| POST | /predictions | Authenticated, innings and over (one-based), bucket 0-5, 6-10 or 11+ |
+| GET | /predictions/me | Signed-in user's picks for the current cycle |
+| GET | /leaderboard | leaderboard by total, exact hits and first entry |
+| POST | /chat | Authenticated text up to 300 characters, 5 attempts per 10 seconds |
+| GET | /chat | Latest 50 messages |
+| POST | /ask | question → answer from the current innings |
+| POST | /simulate | Admin only, advance one delivery |
+
+Socket messages use type ball, state, commentary, chat or leaderboard. Use only ball to advance the delivery cursor. A confirmed state snapshot drives the scoreboard. A ball carries seq, innings, over, ball, batter, bowler, runs, outcome, isLegal, isWicket and score. The one-based over and ball describe the attempted delivery. Displayed overs reflect only completed legal balls.
+
+## Walkthrough
+
+- **Replay.** Each delivery locks the match row, inserts its unique sequence and updates the scoreboard in one transaction. Broadcast follows commit. Joining sockets buffer new traffic before reading the committed high-water mark. Replay pages up to that mark, discard buffered duplicate balls, drain the rest, then follow live traffic. Reconnect from the last confirmed snapshot. Sequence numbers never reset. The UI displays the latest 60 balls. REST retains full history.
+- **Scoring.** Wides and no-balls add one extra and lock the over without advancing its legal count. The simplified simulator excludes byes, run-outs, no-ball bat runs and free hits. Ten wickets, 120 legal balls or a completed chase end an innings. Predictions use the same row lock, a unique constraint and transactional settlement. An unfinished over earns zero. Standings reset with each two-innings cycle.
+- **AI.** Only constrained intents can reach the statistical formatter. All numbers and names come from stored state. Unsupported questions are refused. Commentary runs after broadcast with a factual placeholder, validated template reuse and bounded concurrency. Free-tier estimates are process-local and reset on restart. The provider's free cap is authoritative. No model credentials means deterministic commentary, rule-based questions and a development-only word filter. Production chat fails closed with 503 on moderation outage. Abuse gives 422 and throttling gives 429.
+- **Offline.** The production service worker stores the public shell. Local storage keeps the latest public snapshot. Tokens stay in session storage. No private API responses are cached. Open once online before testing offline refresh.
+- **100,000 fans.** Socket buffers, bandwidth, serialization and reconnect queries are pressure points. Keep a single elected simulator writer, move fan-out to multiple hubs with Redis Pub/Sub, use durable SQL replay after missed messages, share rate-limit state, cache recent balls and isolate AI workers. Do not run multiple replicas of the current single-process simulator.
+
+## Checks
+
+```sh
+npm test
+npm run build
+npm start
+# In a second terminal against a local development instance
+npm run load
+node tests/browser.mjs
+```
+
+Vitest uses isolated in-memory PostgreSQL and mocked AI. The load script verifies 32 deliveries on 50 clients, disconnecting ten for about eight seconds. It estimates clock offset from HTTP samples and reports live latency separately from replay. Local initial run recorded 1,570 live and 30 replayed deliveries, p95 129.5 ms and max 161.5 ms. This is not a public deployment measurement.
+
+The browser smoke test needs installed Chrome and creates a local fan and chat message. It records desktop and mobile screenshots under .browser and tests an offline reload. Use the built frontend for this check.
