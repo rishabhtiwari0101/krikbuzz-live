@@ -1,5 +1,5 @@
 import { pushService, subscription, recap } from "./bonus";
-import { publisher } from "./relay";
+import { publisher, clientIp } from "./relay";
 import "dotenv/config";
 import { DeliveryJournal } from "./journal";
 import express from "express";
@@ -40,6 +40,7 @@ export async function createApp(testing = false) {
   app.disable("x-powered-by");
   app.use(express.json({ limit: "8kb" }));
   app.use("/api", (_req, res, next) => {
+    res.locals.clientIp = clientIp(_req, testing ? {} : env);
     res.set("Cache-Control", "no-store");
     next();
   });
@@ -311,7 +312,7 @@ export async function createApp(testing = false) {
       if (b.isWicket) background(push.notify(b));
       broadcast({ type: "state", state: result.next });
       const task = bot
-        .commentary(b)
+        .commentary(b, sockets.size > 0)
         .then(async (text) => {
           if (text !== b.commentary && !closing) {
             b.commentary = text;
@@ -378,7 +379,7 @@ export async function createApp(testing = false) {
   });
   app.get(base + "/push/key", (_, res) => res.json({ publicKey: push.key }));
   app.post(base + "/push", async (req, res) => {
-    limited("push" + req.ip, 30, 60000);
+    limited("push" + res.locals.clientIp, 30, 60000);
     if (!push.key) fail(503, "Push is not configured");
     const { endpoint, keys } = subscription.parse(req.body);
     await q(
@@ -426,6 +427,13 @@ export async function createApp(testing = false) {
       balls: await replay(cursor.parse(req.query.since ?? 0), current.seq),
     }),
   );
+  // Older pages use an exclusive cursor so new deliveries cannot shift them.
+  app.get(base + "/history", async (req, res) => {
+    const before = cursor.parse(req.query.before);
+    const end = Math.min(current.seq, before - 1);
+    const page = end > 0 ? await replay(Math.max(0, end - 30), end, 30) : [];
+    res.json({ balls: page });
+  });
   app.post(base + "/simulate", auth, async (_, res) => {
     if (res.locals.user.role !== "admin") fail(403, "Admin only");
     res.json(await tick());
@@ -460,9 +468,15 @@ export async function createApp(testing = false) {
       ),
     }),
   );
-  app.get(base + "/leaderboard", async (_, res) =>
-    res.json({ leaderboard: await ranks(current.cycle) }),
-  );
+  app.get(base + "/leaderboard", async (req, res) => {
+    const cycle = z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(current.cycle)
+      .parse(req.query.cycle ?? current.cycle);
+    res.json({ leaderboard: await ranks(cycle) });
+  });
   app.get(base + "/chat", async (_, res) =>
     res.json({
       messages: (
@@ -488,7 +502,7 @@ export async function createApp(testing = false) {
     res.json(message);
   });
   app.post(base + "/ask", async (req, res) => {
-    limited("ask" + req.ip, 60, 60000);
+    limited("ask" + res.locals.clientIp, 60, 60000);
     res.json({
       answer: await bot.ask(
         current,

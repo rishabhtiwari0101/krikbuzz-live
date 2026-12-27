@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import request from "supertest";
 import { beforeAll, afterAll, it, expect, vi } from "vitest";
 import { database } from "../server/db";
@@ -51,22 +51,25 @@ it("checks provider confirmation, ownership and server roles", async () => {
     id: randomUUID(),
     email: "external@example.org",
     email_confirmed_at: "",
+    app_metadata: { provider: "google" },
     user_metadata: { role: "admin" },
   };
   vi.stubGlobal("fetch", async (url: string) =>
     Response.json(
       url.endsWith("/settings")
-        ? { external: { google: true, github: false } }
+        ? { external: { google: true, github: true, email: true } }
         : info,
     ),
   );
   expect((await request(app).get("/api/auth/options")).body.providers).toEqual([
-    "google",
+    "email",
   ]);
   const exchange = (password?: string) =>
     post("supabase").send({ accessToken: "simulated-session-token", password });
   await exchange().expect(401);
   info.email_confirmed_at = new Date().toISOString();
+  await exchange().expect(401);
+  info.app_metadata.provider = "email";
   expect((await exchange().expect(200)).body.user.role).toBe("fan");
   info.id = randomUUID();
   info.email = "link@example.org";

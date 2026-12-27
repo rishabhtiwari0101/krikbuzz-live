@@ -40,3 +40,43 @@ test("validates provider output, caches commentary, refuses unrelated stats and 
   );
   expect(await bot.moderate("test")).toBeNull();
 });
+
+test("fresh commentary handles repeated outcomes and queues burst moderation within provider capacity", async () => {
+  for (const k of [
+    "GROQ_API_KEY",
+    "GEMINI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "CLOUDFLARE_BACKUP_API_TOKEN",
+  ])
+    vi.stubEnv(k, undefined);
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test");
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test");
+  vi.stubEnv("FRESH_COMMENTARY", "auto");
+  let active = 0,
+    peak = 0;
+  const mock = vi.fn(async (_url, init) => {
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setTimeout(resolve, 8));
+    active--;
+    const line = JSON.parse(init.body).messages[0].content.startsWith("Rewrite")
+      ? "{bat} scores four!"
+      : "ALLOW";
+    return Response.json({ result: { response: line } });
+  });
+  vi.stubGlobal("fetch", mock);
+  const bot = await ai(async () => [], false);
+  const a = deliver(initial(), "4"),
+    b = deliver(a.next, "4");
+  await Promise.all([
+    bot.commentary(a.event, true),
+    bot.commentary(b.event, true),
+  ]);
+  expect(mock).toHaveBeenCalledTimes(2);
+  const rows = await Promise.all([
+    ...Array.from({ length: 50 }, (_, i) => bot.moderate("hello " + i)),
+    bot.moderate("hello 0"),
+  ]);
+  expect(rows.every(Boolean)).toBe(true);
+  expect(mock).toHaveBeenCalledTimes(52);
+  expect(peak).toBe(5);
+});

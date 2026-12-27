@@ -127,8 +127,9 @@ export function installAuth(
     res.locals.session = token.jti;
     next();
   };
-  app.use(base, (req, _res, next) => {
-    if (req.method === "POST") limited("auth" + req.ip, 60, 60000);
+  app.use(base, (req, res, next) => {
+    if (req.method === "POST")
+      limited("auth" + (res.locals.clientIp ?? req.ip), 60, 60000);
     next();
   });
   for (const path of ["signup", "login"])
@@ -190,9 +191,7 @@ export function installAuth(
     res.json({
       url,
       key,
-      providers: ["google", "github", "email"].filter(
-        (k) => config?.external?.[k] === true,
-      ),
+      providers: ["email"].filter((k) => config?.external?.[k] === true),
     });
   });
   app.post(base + "/supabase", async (req, res) => {
@@ -210,6 +209,7 @@ export function installAuth(
       );
     const info = (await response.json()) as any;
     if (
+      info.app_metadata?.provider !== "email" ||
       !info.email_confirmed_at ||
       info.is_anonymous ||
       !info.email ||
@@ -243,13 +243,10 @@ export function installAuth(
         if (prior.role !== "fan" || prior.hash === "external")
           reject(409, "Use the original sign-in method for this account.");
         if (!req.body.password)
-          return res
-            .status(409)
-            .json({
-              needsPassword: true,
-              error:
-                "Enter your original Krikbuzz password to link this email.",
-            });
+          return res.status(409).json({
+            needsPassword: true,
+            error: "Enter your original Krikbuzz password to link this email.",
+          });
         const pw = credentials.shape.password.parse(req.body.password);
         if (!(await bcrypt.compare(pw, prior.hash)))
           reject(401, "Incorrect account password.");

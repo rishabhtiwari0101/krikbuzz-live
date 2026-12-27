@@ -503,3 +503,23 @@ article .ml-auto {
     display: inline;
   }
 }
+
+.archiveNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  font-size: 0.85rem;
+}
+.archiveNav button {
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-weight: 600;
+  color: inherit;
+}
+.archiveNav button:disabled {
+  opacity: 0.45;
+}

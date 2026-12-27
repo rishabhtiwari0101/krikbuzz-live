@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { once } from "node:events";
 import WebSocket from "ws";
 import { createApp } from "../server/app";
@@ -32,16 +32,25 @@ async function listen(host: string, n: number) {
   return seen;
 }
 try {
-  const a = await listen(origin, 0);
-  const b = await listen(relayOrigin, 0);
+  const clients = await Promise.all(
+    Array.from({ length: 50 }, (_, i) =>
+      listen(i % 2 ? relayOrigin : origin, 0),
+    ),
+  );
+  const [a, b] = clients;
   await primary.tick("4");
   await primary.tick("W");
   const c = await listen(relayOrigin, 1);
   await primary.tick("6");
-  for (let i = 0; i < 80 && c.length < 2; i++)
+  for (
+    let i = 0;
+    i < 80 && (c.length < 2 || clients.some((rows) => rows.length < 3));
+    i++
+  )
     await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(a, [1, 2, 3]);
   assert.deepEqual(b, a);
+  for (const seen of clients) assert.deepEqual(seen, a);
   assert.deepEqual(c, [2, 3]);
   const question = await fetch(relayOrigin + "/api/matches/demo/ask", {
     method: "POST",
@@ -49,7 +58,9 @@ try {
     body: JSON.stringify({ question: "What is the score?" }),
   });
   assert.match(((await question.json()) as { answer: string }).answer, /10\/1/);
-  console.log("Redis fan-out, replay and Ask route passed on two HTTP servers");
+  console.log(
+    "50 clients, Redis fan-out, replay and Ask route passed on two HTTP servers",
+  );
 } finally {
   for (const s of socks) s.terminate();
   await second.close();

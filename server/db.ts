@@ -26,7 +26,24 @@ export async function database(memory = false) {
       : (await local!.query(sql, params)).rows;
   const schema = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
   if (pool) {
-    await pool.query("CREATE SCHEMA IF NOT EXISTS krikbuzz");
+    // Retry only this idempotent startup step, never a fan's write.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await pool.query("CREATE SCHEMA IF NOT EXISTS krikbuzz");
+        break;
+      } catch (error) {
+        const failure = error as NodeJS.ErrnoException;
+        const transient =
+          ["ETIMEDOUT", "ECONNRESET", "EAI_AGAIN", "57P03"].includes(
+            failure.code || "",
+          ) || /connection timeout/i.test(failure.message);
+        if (!transient || attempt >= 2) throw error;
+        console.warn("Database connection delayed. Retrying startup.");
+        await new Promise((resolve) =>
+          setTimeout(resolve, 1000 * (attempt + 1)),
+        );
+      }
+    }
     const active = await query("SELECT current_schema() AS name");
     if (active[0].name !== "krikbuzz")
       throw Error(

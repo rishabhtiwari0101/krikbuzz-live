@@ -65,17 +65,22 @@ export async function ai(query: Query, testing: boolean) {
       markers.some((m) => m === valid[key][0] || (key !== "Nb" && key !== "Wd"))
     );
   }
-  async function commentary(b: Ball) {
+  async function commentary(b: Ball, watching = false) {
+    const fresh =
+      env.FRESH_COMMENTARY === "true" ||
+      (env.FRESH_COMMENTARY !== "false" &&
+        (watching || env.NODE_ENV === "production"));
+    const requestKey = fresh ? String(b.seq) + ":" + b.outcome : b.outcome;
     const key = b.outcome,
       lines = cache.get(key) || [];
     if (
       enabled &&
-      !pending.has(key) &&
-      (refreshAfter.get(key) || 0) <= Date.now() &&
+      !pending.has(requestKey) &&
+      (fresh || (refreshAfter.get(key) || 0) <= Date.now()) &&
       pending.size < 3 &&
-      (lines.length < 4 || env.FRESH_COMMENTARY === "true")
+      (lines.length < 4 || fresh)
     ) {
-      pending.add(key);
+      pending.add(requestKey);
       try {
         const line = await model(
           "comment",
@@ -85,16 +90,16 @@ export async function ai(query: Query, testing: boolean) {
         );
         // Once a delivery has a usable template, avoid spending more
         // requests on repeated variations during a long unattended match.
-        if (env.FRESH_COMMENTARY !== "true")
+        if (!fresh)
           refreshAfter.set(
             key,
             Date.now() + (line || lines.length ? 3600000 : 60000),
           );
         if (line) {
-          const updated = [line, ...lines.filter((l) => l !== line)].slice(
-            0,
-            4,
-          );
+          const updated = [
+            line,
+            ...(cache.get(key) || []).filter((l) => l !== line),
+          ].slice(0, 4);
           cache.set(key, updated);
           await query(
             "INSERT INTO templates VALUES($1,$2) ON CONFLICT(outcome) DO UPDATE SET lines=excluded.lines",
@@ -103,12 +108,22 @@ export async function ai(query: Query, testing: boolean) {
           return describe(b, line);
         }
       } finally {
-        pending.delete(key);
+        pending.delete(requestKey);
       }
     }
     return describe(b, lines[b.seq % lines.length]);
   }
-  async function moderate(text: string) {
+  // Coalesce identical simultaneous submissions, keeping only in-flight decisions.
+  const checking = new Map<string, Promise<boolean | null>>();
+  function moderate(text: string) {
+    const prior = checking.get(text);
+    if (prior) return prior;
+    if (checking.size >= 60) return Promise.resolve(null);
+    const decision = classify(text).finally(() => checking.delete(text));
+    checking.set(text, decision);
+    return decision;
+  }
+  async function classify(text: string) {
     if (
       /\b(f+u+c+k\w*|bitch|idiot|stupid|asshole|shit|bastard|moron|loser|kill yourself|chutiya|madarchod|behenchod|bhenchod|gandu|mc|bc)\b|चूतिया|मादरचोद/i.test(
         text.normalize("NFKC"),

@@ -122,6 +122,23 @@ export function providers(env: NodeJS.ProcessEnv) {
   ) {
     reset();
     const deadline = Date.now() + 7400;
+    // A short burst should wait for a free slot instead of immediately
+    // rejecting every message after the first five. Keep the original deadline.
+    if (task === "chat" && list.length) {
+      const start = Date.now();
+      while (
+        Date.now() - start < 4800 &&
+        list.some((p) => p.inFlight >= 5) &&
+        !list.some(
+          (p) =>
+            p.name !== "cloudflare-standby" &&
+            p.inFlight < 5 &&
+            p.cooldown <= Date.now() &&
+            p.limit > 0,
+        )
+      )
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     const primary = list.find((p) => p.name === "cloudflare");
     for (const p of list) {
       const remaining = deadline - Date.now();

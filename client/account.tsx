@@ -5,7 +5,7 @@ import "./account.css";
 
 type User = { id: number; role: string; email: string; name: string };
 type Session = { token: string; user: User };
-type Provider = "google" | "github" | "email";
+type Provider = "email";
 type Options = {
   url?: string;
   key?: string;
@@ -39,7 +39,7 @@ async function providerClient(options: Options) {
   if (!options.url || !options.key)
     throw Error("Supabase sign-in is temporarily unavailable.");
   const { createClient } = await import("@supabase/supabase-js");
-  // Carry only the PKCE verifier across redirects. OAuth access and refresh
+  // Carry only the PKCE verifier across redirects. Email session access and refresh
   // tokens are kept in memory until the Krikbuzz session has been issued.
   const memory = new Map<string, string>();
   return createClient(options.url, options.key, {
@@ -209,16 +209,6 @@ export function Account({
       finish(await api("/auth/" + mode, input));
     });
   }
-  function social(provider: "google" | "github") {
-    void attempt(async () => {
-      const client = await providerClient(options);
-      const { error } = await client.auth.signInWithOAuth({
-        provider,
-        options: { redirectTo: location.origin + "/" },
-      });
-      if (error) throw error;
-    });
-  }
   function passkey(register: boolean) {
     void attempt(async () => {
       const path = "/auth/passkeys/" + (register ? "register" : "login");
@@ -347,26 +337,6 @@ export function Account({
                 </a>
               ) : (
                 <>
-                  {options.providers.includes("google") && (
-                    <button
-                      className="alt"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => social("google")}
-                    >
-                      Continue with Google
-                    </button>
-                  )}
-                  {options.providers.includes("github") && (
-                    <button
-                      className="alt"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => social("github")}
-                    >
-                      Continue with GitHub
-                    </button>
-                  )}
                   {supportsPasskeys && (
                     <button
                       className="alt"

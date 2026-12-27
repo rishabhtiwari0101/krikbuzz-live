@@ -38,6 +38,7 @@ import {
   rate,
   teams,
   type Ball,
+  type Rank,
   type State,
 } from "../shared/cricket";
 import "./style.css";
@@ -259,6 +260,82 @@ const icons = [
   MessageCircleQuestion,
   TableProperties,
 ];
+function Standings({ cycle, leaders }: { cycle: number; leaders: Rank[] }) {
+  const [selected, select] = useState(0);
+  const [saved, set] = useState<Rank[] | null>(null);
+  const [error, warn] = useState(false);
+  const [retry, refresh] = useState(0);
+  useEffect(() => {
+    if (!selected) return;
+    let cancelled = false;
+    warn(false);
+    api(base + "/leaderboard?cycle=" + selected)
+      .then((r) => {
+        if (!cancelled) set(r.leaderboard);
+      })
+      .catch(() => {
+        if (!cancelled) warn(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selected, retry]);
+  const rows = selected ? saved : leaders;
+  return (
+    <div className="inner">
+      <h2>
+        <Trophy /> Leaderboard
+      </h2>
+      <div className="archiveNav">
+        <button
+          disabled={(selected || cycle) <= 1}
+          onClick={() => {
+            set(null);
+            select((selected || cycle) - 1);
+          }}
+        >
+          Previous match
+        </button>
+        <strong aria-live="polite">
+          {selected ? "Final" : "Live"} #{selected || cycle}
+        </strong>
+        {selected > 0 && (
+          <button
+            onClick={() => {
+              set(null);
+              select(selected + 1 === cycle ? 0 : selected + 1);
+            }}
+          >
+            Newer
+          </button>
+        )}
+        {selected > 0 && <button onClick={() => select(0)}>Live</button>}
+      </div>
+      {selected > 0 && error ? (
+        <p role="alert">
+          Could not load standings.{" "}
+          <button onClick={() => refresh((n) => n + 1)}>Retry</button>
+        </p>
+      ) : !rows ? (
+        <p role="status">Loading standings...</p>
+      ) : rows.length === 0 ? (
+        <p>
+          {selected
+            ? "No scored predictions for this match."
+            : "Rankings appear after predictions are scored."}
+        </p>
+      ) : (
+        rows.map((r, i) => (
+          <article key={i}>
+            #{i + 1} <b>{r.name}</b>
+            <small>{r.correct} exact</small>
+            <em className="ml-auto">{r.points} pts</em>
+          </article>
+        ))
+      )}
+    </div>
+  );
+}
 function App() {
   const { data, status, messages, leaders } = useMatch();
   const history = useInnings(data?.state);
@@ -283,7 +360,21 @@ function App() {
     [busy, wait] = useState(false),
     [text, write] = useState(""),
     [answer, reply] = useState(""),
-    [more, expand] = useState(false);
+    [archive, setArchive] = useState<Ball[] | null>(null),
+    [loadingPage, setLoadingPage] = useState(false);
+  const feed = archive ?? data?.balls.slice(-12) ?? [];
+  async function loadPage(before: number) {
+    setLoadingPage(true);
+    try {
+      const page = await api(base + "/history?before=" + before);
+      if (page.balls.length) setArchive(page.balls);
+      else alert("No earlier deliveries found.");
+    } catch {
+      alert("Could not load deliveries. Check your connection and retry.");
+    } finally {
+      setLoadingPage(false);
+    }
+  }
   const [asked, remember] = useState("");
   const s = data?.state,
     t = s && predictFor(s),
@@ -538,23 +629,47 @@ function App() {
                         ))}
                       </div>
                     </div>
-                    {!data.balls.length && <p>Waiting for the first ball…</p>}
+                    {archive && (
+                      <div className="archiveNav">
+                        <span aria-live="polite">
+                          Balls #{feed[0].seq} to #{feed.at(-1)!.seq}
+                        </span>
+                        <button
+                          disabled={loadingPage}
+                          onClick={() => setArchive(null)}
+                        >
+                          Back to live
+                        </button>
+                        {feed.at(-1)!.seq < s.seq - 12 && (
+                          <button
+                            disabled={loadingPage}
+                            onClick={() =>
+                              loadPage(
+                                Math.min(feed.at(-1)!.seq + 31, s.seq - 11),
+                              )
+                            }
+                          >
+                            Newer balls
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {!feed.length && <p>Waiting for the first ball...</p>}
                     {filter !== "All" &&
-                      !data.balls.some((b) =>
+                      !feed.some((b) =>
                         filter === "Wickets" ? b.isWicket : b.runs >= 4,
                       ) && (
                         <p className="inner">
                           No {filter === "Wickets" ? "wickets" : "boundaries"}{" "}
-                          in the last {data.balls.length} balls.
+                          on this page.
                         </p>
                       )}
-                    {data.balls
+                    {feed
                       .filter(
                         (b) =>
                           filter === "All" ||
                           (filter === "Wickets" ? b.isWicket : b.runs >= 4),
                       )
-                      .slice(more ? -60 : -12)
                       .reverse()
                       .map((b) => (
                         <article
@@ -573,6 +688,11 @@ function App() {
                           <Dot b={b} />
                           <div>
                             <b>
+                              {archive && (
+                                <small>
+                                  Match {b.cycle} / Innings {b.innings} /{" "}
+                                </small>
+                              )}
                               {b.bowler} to {b.batter}
                             </b>
                             <p>{b.commentary}</p>
@@ -585,33 +705,19 @@ function App() {
                           </small>
                         </article>
                       ))}
-                    {!more &&
-                      data.balls.filter(
-                        (b) =>
-                          filter === "All" ||
-                          (filter === "Wickets" ? b.isWicket : b.runs >= 4),
-                      ).length > 12 && (
-                        <button className="more" onClick={() => expand(true)}>
-                          Earlier balls <ChevronDown size={16} />
-                        </button>
-                      )}
+                    {feed[0]?.seq > 1 && (
+                      <button
+                        className="more"
+                        disabled={loadingPage}
+                        onClick={() => loadPage(feed[0].seq)}
+                      >
+                        {loadingPage ? "Loading..." : "Earlier balls"}{" "}
+                        <ChevronDown size={16} />
+                      </button>
+                    )}
                   </div>
                 ) : tab === 2 ? (
-                  <div className="inner">
-                    <h2>
-                      <Trophy /> Leaderboard
-                    </h2>
-                    {leaders.length === 0 && (
-                      <p>Rankings appear after predictions are scored.</p>
-                    )}
-                    {leaders.map((r, i) => (
-                      <article key={i}>
-                        #{i + 1} <b>{r.name}</b>
-                        <small>{r.correct} exact</small>
-                        <em className="ml-auto">{r.points} pts</em>
-                      </article>
-                    ))}
-                  </div>
+                  <Standings cycle={s.cycle} leaders={leaders} />
                 ) : (
                   <div className="inner">
                     <h2>{tab === 1 ? "Fan chat" : "Ask the match"}</h2>

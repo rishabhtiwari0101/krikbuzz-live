@@ -1,7 +1,15 @@
+import { isIP } from "node:net";
 import { createClient } from "redis";
 import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import express from "express";
+// Only the Railway edge or a private trusted relay may set this header.
+export function clientIp(req: express.Request, env: NodeJS.ProcessEnv) {
+  const edge = req.get("x-real-ip");
+  return env.RAILWAY_PUBLIC_DOMAIN && edge && isIP(edge)
+    ? edge
+    : req.ip || "unknown";
+}
 const channel = "krikbuzz:demo:v1";
 function client(url: string) {
   const redis = createClient({ url, disableOfflineQueue: true });
@@ -103,6 +111,7 @@ export async function replica(url: string, primary: string) {
         const r = await fetch(target, {
           method: req.method,
           headers: {
+            "x-real-ip": clientIp(req, process.env),
             origin: req.get("origin") || "",
             authorization: req.get("authorization") || "",
             "content-type": "application/json",
