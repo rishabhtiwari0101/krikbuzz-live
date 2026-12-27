@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import WebSocket from "ws";
 import { createApp } from "../server/app";
-import { replica } from "../server/relay";
+import { replica, publisher } from "../server/relay";
 import type { Server } from "node:http";
 const url = process.env.TEST_REDIS_URL;
 if (!url) throw Error("Use a dedicated TEST_REDIS_URL");
@@ -12,6 +12,15 @@ async function start(server: Server) {
   const addr = server.address();
   if (!addr || typeof addr === "string") throw Error();
   return "http://127.0.0.1:" + addr.port;
+}
+let remoteActive = false;
+const monitor = await publisher(url, (value) => {
+  remoteActive = value;
+});
+async function waitForAudience(value: boolean) {
+  for (let n = 0; n < 100 && remoteActive !== value; n++)
+    await new Promise((r) => setTimeout(r, 20));
+  assert.equal(remoteActive, value);
 }
 const primary = await createApp(true);
 const origin = await start(primary.server);
@@ -32,6 +41,20 @@ async function listen(host: string, n: number) {
   return seen;
 }
 try {
+  const observer = new WebSocket(
+    relayOrigin.replace("http:", "ws:") + "/ws?matchId=demo&since=0&hidden=1",
+  );
+  socks.push(observer);
+  await once(observer, "open");
+  assert.equal(remoteActive, false);
+  observer.send("visible");
+  await waitForAudience(true);
+  observer.send("hidden");
+  await waitForAudience(false);
+  observer.send("visible");
+  await waitForAudience(true);
+  observer.close();
+  await waitForAudience(false);
   const clients = await Promise.all(
     Array.from({ length: 50 }, (_, i) =>
       listen(i % 2 ? relayOrigin : origin, 0),
@@ -64,5 +87,6 @@ try {
 } finally {
   for (const s of socks) s.terminate();
   await second.close();
+  monitor?.close();
   await primary.close();
 }

@@ -1,3 +1,4 @@
+import { audience, commentarySchedule } from "./audience";
 import { pushService, subscription, recap } from "./bonus";
 import { publisher, clientIp } from "./relay";
 import "dotenv/config";
@@ -33,7 +34,7 @@ export async function createApp(testing = false) {
     q = db.query,
     bot = await ai(q, testing);
   const push = pushService(q, testing);
-  const redis = await publisher(testing ? env.TEST_REDIS_URL : env.REDIS_URL);
+
   const app = express(),
     server = createServer(app);
   const hub = new WebSocketServer({ server, path: "/ws", maxPayload: 1024 });
@@ -113,6 +114,37 @@ export async function createApp(testing = false) {
       [cycle],
     );
   }
+  let synced = current.seq;
+  let closing = false;
+  const jobs = new Set<Promise<void>>();
+  let localFans = false,
+    remoteFans = false;
+  const commentary = commentarySchedule(
+    recent,
+    async (b) => {
+      const text = await bot.commentary(b, true);
+      if (text === b.commentary || closing) return;
+      b.commentary = text;
+      broadcast({ type: "commentary", seq: b.seq, text });
+      if (b.seq <= synced)
+        await q(
+          "UPDATE balls SET commentary=$1 WHERE match='demo' AND seq=$2",
+          [text, b.seq],
+        );
+    },
+    background,
+  );
+  const { track, prune } = audience((active) => {
+    localFans = active;
+    if (!closing) commentary.setActive(localFans || remoteFans);
+  });
+  const redis = await publisher(
+    testing ? env.TEST_REDIS_URL : env.REDIS_URL,
+    (active) => {
+      remoteFans = active;
+      if (!closing) commentary.setActive(localFans || remoteFans);
+    },
+  );
   const sockets = new Map<WebSocket, string[] | null>(),
     alive = new Set<WebSocket>();
   function send(ws: WebSocket, msg: string) {
@@ -142,6 +174,8 @@ export async function createApp(testing = false) {
       since = cursor.safeParse(params.get("since") || 0);
     if (params.get("matchId") !== "demo" || !since.success)
       return ws.close(1008, "Invalid match or cursor");
+    if (since.data > current.seq) return ws.close(1008, "Future cursor");
+    track(ws, params.get("hidden") === "1");
     const buffer: string[] = [];
     sockets.set(ws, buffer);
     alive.add(ws);
@@ -154,7 +188,7 @@ export async function createApp(testing = false) {
     void (async () => {
       let last = since.data;
       const high = current.seq;
-      if (last > high) return ws.close(1008, "Future cursor");
+
       while (last < high && ws.readyState === WebSocket.OPEN) {
         const page = await replay(last, high, 250);
         if (!page.length) throw Error("Missing replay");
@@ -176,9 +210,7 @@ export async function createApp(testing = false) {
       sockets.set(ws, null);
     })().catch(() => ws.close(1011, "Replay interrupted"));
   });
-  let chain = Promise.resolve(),
-    closing = false;
-  const jobs = new Set<Promise<void>>();
+  let chain = Promise.resolve();
   function background(work: Promise<void>) {
     const task = work.catch(() =>
       console.warn("Background task could not finish"),
@@ -204,7 +236,7 @@ export async function createApp(testing = false) {
         if (last && !last.recap) await finishInnings(last.state);
       })(),
     );
-  let synced = current.seq;
+
   async function persist(result: ReturnType<typeof deliver>) {
     const b = result.event;
     const scores = buckets.map((bucket) =>
@@ -311,22 +343,8 @@ export async function createApp(testing = false) {
       broadcast(b);
       if (b.isWicket) background(push.notify(b));
       broadcast({ type: "state", state: result.next });
-      const task = bot
-        .commentary(b, sockets.size > 0)
-        .then(async (text) => {
-          if (text !== b.commentary && !closing) {
-            b.commentary = text;
-            broadcast({ type: "commentary", seq: b.seq, text });
-            if (b.seq <= synced)
-              await q(
-                "UPDATE balls SET commentary=$1 WHERE match='demo' AND seq=$2",
-                [text, b.seq],
-              );
-          }
-        })
-        .catch(console.error);
-      jobs.add(task);
-      void task.finally(() => jobs.delete(task));
+      prune();
+      commentary.live(b);
       if (!journal && (result.completed || result.ended))
         broadcast({
           type: "leaderboard",
@@ -537,6 +555,7 @@ export async function createApp(testing = false) {
     },
     close: async () => {
       closing = true;
+      commentary.setActive(false);
       clearInterval(timer);
       clearInterval(heartbeat);
       clearInterval(sweep);

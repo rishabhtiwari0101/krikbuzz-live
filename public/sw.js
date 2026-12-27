@@ -1,4 +1,4 @@
-const key = "krikbuzz-v4";
+const key = "krikbuzz-v5";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {

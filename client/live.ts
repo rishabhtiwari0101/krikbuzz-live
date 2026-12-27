@@ -69,10 +69,12 @@ export function useMatch() {
           (location.protocol === "https:" ? "wss://" : "ws://") +
             location.host +
             "/ws?matchId=demo&since=" +
-            current.state.seq,
+            current.state.seq +
+            (document.hidden ? "&hidden=1" : ""),
         ));
         let last = current.state.seq;
         socket.onopen = async () => {
+          visibility();
           backoff = 500;
           try {
             const snapshot = await api(base);
@@ -142,6 +144,11 @@ export function useMatch() {
         retry();
       }
     }
+    function visibility() {
+      if (ws?.readyState === WebSocket.OPEN)
+        ws.send(document.hidden ? "hidden" : "visible");
+    }
+    document.addEventListener("visibilitychange", visibility);
     function wake() {
       clearTimeout(timer);
       if (!ws || ws.readyState === WebSocket.CLOSED) void connect();
@@ -154,6 +161,7 @@ export function useMatch() {
     window.addEventListener("offline", offline);
     void connect();
     return () => {
+      document.removeEventListener("visibilitychange", visibility);
       done = true;
       clearTimeout(timer);
       ws?.close();

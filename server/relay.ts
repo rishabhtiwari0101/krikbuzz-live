@@ -1,3 +1,5 @@
+import { audience } from "./audience";
+import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { createClient } from "redis";
 import { createServer } from "node:http";
@@ -18,15 +20,36 @@ function client(url: string) {
   );
   return redis;
 }
-export async function publisher(url: string | undefined) {
+const presence = channel + ":audience";
+export async function publisher(
+  url: string | undefined,
+  changed: (active: boolean) => void,
+) {
   if (!url) return null;
   const c = client(url);
-  await c.connect();
+  const observer = client(url);
+  await Promise.all([c.connect(), observer.connect()]);
+  const relays = new Map<string, number>();
+  await observer.subscribe(presence, (msg) => {
+    const id = msg.slice(1);
+    if (msg.startsWith("+")) relays.set(id, Date.now() + 25000);
+    else relays.delete(id);
+    changed(relays.size > 0);
+  });
+  // Expire the presence of disconnected relay processes even after a crash.
+  const expiry = setInterval(() => {
+    for (const [id, until] of relays) if (until < Date.now()) relays.delete(id);
+    changed(relays.size > 0);
+  }, 5000);
   return {
     publish: (message: string) => {
       void c.publish(channel, message).catch(() => {});
     },
-    close: () => c.destroy(),
+    close: () => {
+      clearInterval(expiry);
+      observer.destroy();
+      c.destroy();
+    },
   };
 }
 
@@ -46,7 +69,30 @@ export async function replica(url: string, primary: string) {
     for (const ws of clients.keys()) ws.close(1012, "Reconnect to replay");
   }
   sub.on("reconnecting", drop);
-  await sub.connect();
+  const sender = client(url);
+  await Promise.all([sub.connect(), sender.connect()]);
+  const id = randomUUID();
+  let watching = false;
+  function announce() {
+    return sender
+      .publish(presence, (watching ? "+" : "-") + id)
+      .catch(() => {});
+  }
+  const { track, prune } = audience((active) => {
+    watching = active;
+    void announce();
+  });
+  const alive = new Set<WebSocket>();
+  const heartbeat = setInterval(() => {
+    prune();
+    if (watching) void announce();
+  }, 10000);
+  const ping = setInterval(() => {
+    for (const ws of clients.keys()) {
+      if (!alive.delete(ws)) ws.terminate();
+      else ws.ping();
+    }
+  }, 25000);
   function send(ws: WebSocket, msg: string) {
     const c = clients.get(ws);
     if (!c || ws.readyState !== WebSocket.OPEN) return;
@@ -78,8 +124,14 @@ export async function replica(url: string, primary: string) {
       return ws.close(1008);
     const c: { buffer: string[] | null; last: number } = { buffer: [], last };
     clients.set(ws, c);
+    track(ws, params.get("hidden") === "1");
     ws.on("error", () => ws.terminate());
-    ws.on("close", () => clients.delete(ws));
+    alive.add(ws);
+    ws.on("pong", () => alive.add(ws));
+    ws.on("close", () => {
+      clients.delete(ws);
+      alive.delete(ws);
+    });
     try {
       const res = await fetch(
         origin + "/api/matches/demo/balls?since=" + last,
@@ -137,6 +189,11 @@ export async function replica(url: string, primary: string) {
       for (const ws of hub.clients) ws.terminate();
       hub.close();
       server.close();
+      clearInterval(heartbeat);
+      clearInterval(ping);
+      watching = false;
+      await announce();
+      sender.destroy();
       sub.destroy();
     },
   };

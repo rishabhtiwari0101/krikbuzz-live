@@ -65,11 +65,9 @@ export async function ai(query: Query, testing: boolean) {
       markers.some((m) => m === valid[key][0] || (key !== "Nb" && key !== "Wd"))
     );
   }
-  async function commentary(b: Ball, watching = false) {
-    const fresh =
-      env.FRESH_COMMENTARY === "true" ||
-      (env.FRESH_COMMENTARY !== "false" &&
-        (watching || env.NODE_ENV === "production"));
+  async function commentary(b: Ball, watching = true) {
+    if (!watching) return describe(b);
+    const fresh = env.FRESH_COMMENTARY !== "false";
     const requestKey = fresh ? String(b.seq) + ":" + b.outcome : b.outcome;
     const key = b.outcome,
       lines = cache.get(key) || [];
