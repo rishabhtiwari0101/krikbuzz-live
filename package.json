@@ -13,7 +13,8 @@
     "load": "tsx tests/load.ts",
     "dev:api": "tsx watch server/index.ts",
     "push:keys": "node scripts/push-keys.mjs",
-    "test:relay": "tsx tests/relay.ts"
+    "test:relay": "tsx tests/relay.ts",
+    "ai:check": "tsx scripts/check-ai.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

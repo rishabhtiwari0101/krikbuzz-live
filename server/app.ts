@@ -392,6 +392,10 @@ export async function createApp(testing = false) {
       ],
     }),
   );
+  app.get("/api/admin/ai/status", auth, (_, res) => {
+    if (res.locals.user.role !== "admin") fail(403, "Admin only");
+    res.json(bot.status());
+  });
   const base = "/api/matches/:id";
   app.use(base, (req, _res, next) => {
     if (req.params.id !== "demo") fail(404, "Match not found");

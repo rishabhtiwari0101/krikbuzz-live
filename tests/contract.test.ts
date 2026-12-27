@@ -195,3 +195,22 @@ it("separates public push config from private data", async () => {
     .send({ endpoint: "http://localhost:3000" })
     .expect(400);
 });
+
+it("keeps provider diagnostics restricted to admins and omits keys", async () => {
+  const route = "/api/admin/ai/status";
+  await http().get(route).expect(401);
+  await http().get(route).set("Authorization", bearer).expect(403);
+  const { body } = await http()
+    .post("/api/auth/login")
+    .send({ email: "admin@example.org", password: "password" })
+    .expect(200);
+  const response = await http()
+    .get(route)
+    .set("Authorization", "Bearer " + body.token)
+    .expect(200);
+  expect(response.body).toEqual({
+    day: expect.any(String),
+    providers: [],
+    lastSuccess: null,
+  });
+});

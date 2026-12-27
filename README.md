@@ -26,10 +26,29 @@ The Cloudflare Workers AI adapter defaults to `@cf/google/gemma-4-26b-a4b-it`. U
 
 1. Create a Supabase Free project. Keep the database password private. Use its direct PostgreSQL connection URI with TLS, URL-encoding password characters. Direct connectivity may require IPv6. For IPv4 use a session connection supporting session-level SET search_path. The app checks the effective schema and refuses to create its tables in public. The database user needs permission to create the krikbuzz schema and tables. Keep that schema outside Supabase's Data API.
 2. Create a Cloudflare Workers AI token with inference permissions. Use the account ID and token only in the backend environment. Leave billing on the free plan.
-3. Connect this repository to one Railway service on the free plan. Use Node 24, one replica, and the included railway.toml. Set NODE_ENV=production, DATABASE_URL, JWT_SECRET (at least 32 random characters), ADMIN_EMAIL, ADMIN_PASSWORD, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN. Let Railway supply PORT. Verify outbound connectivity during the trial. Set FRESH_COMMENTARY=true during evaluation if quota permits.
+3. Connect this repository to one Railway service on the free plan. Use Node 24, one replica, and the included railway.toml. Set NODE_ENV=production, DATABASE_URL, JWT_SECRET (at least 32 random characters), ADMIN_EMAIL, ADMIN_PASSWORD, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN. Let Railway supply PORT. Verify outbound connectivity during the trial. Use the default cached commentary during evaluation unless you have confirmed extra capacity.
 4. Generate the Railway domain. Check /api/health, then /api/matches/demo twice three seconds apart. Confirm state.seq increases, ai is true, chat accepts a safe message and rejects abuse, and commentary updates. Run `npm run load -- https://YOUR-DOMAIN` against your own instance.
 5. Monitor the account usage dashboards, database size and application logs. Keep paid upgrades disabled. Resource exhaustion, sleeping and quota limits can interrupt this demo. At 34,560 balls per day, storage will eventually fill. No history is automatically deleted. Export before reaching the limit. Never claim continuous hosting from a capped free tier.
 6. If Railway cannot reach the external services, Render Free can run the same build and start commands. Its idle suspension will interrupt the simulator. For an attended local demo use an approved temporary tunnel only with production auth, moderation and database settings.
+
+### AI backup configuration
+
+Only API credentials belong in the backend environment. Keep .env out of Git, the frontend and screenshots. Restart the primary after editing .env. Set the same secrets on the hosting service before deployment. A relay needs no provider credentials.
+
+| Service | Variables | Purpose |
+| --- | --- | --- |
+| Cloudflare | CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN | Primary |
+| [Groq](https://console.groq.com/keys) | GROQ_API_KEY | First independent backup |
+| [Gemini](https://aistudio.google.com/apikey) | GEMINI_API_KEY | Second independent backup |
+| [OpenRouter](https://openrouter.ai/settings/keys) | OPENROUTER_API_KEY | Last backup, restricted to openrouter/free |
+| Optional Cloudflare standby | CLOUDFLARE_BACKUP_ACCOUNT_ID and CLOUDFLARE_BACKUP_API_TOKEN | A separately authorized account for an outage or failed authentication. Quota responses skip it. |
+
+Use free-tier accounts with billing disabled. A configured provider may receive untrusted fan chat for moderation, questions, delivery templates and public match facts. OpenRouter can route to different models. Enable only providers you trust with that data. Never use a personal login password as a provider key.
+
+- Run `npm run ai:check` to send one small synthetic request per configured credential. The checker prints names and results only. It does not check your remaining provider credits.
+- Admin-only `GET /api/admin/ai/status` takes a Bearer token. It reports process-local usage estimates, cooldowns and the last successful provider. Check provider dashboards for actual usage. Values reset on restart or at UTC midnight.
+- Local daily budget shares reserve 40% for commentary, 30% for moderation, 25% for questions and 5% for recaps. Cloudflare uses an estimate in neurons. Backup request ceilings are local settings in .env.example, not promises of free capacity. A zero ceiling disables that provider's requests.
+- Keep FRESH_COMMENTARY=false to conserve quota. Cached classifications always render the latest score. Repeated commentary uses validated templates. A quota response honors Retry-After or pauses for five minutes. Errors trigger bounded retries on configured independent providers. Safety refusals and explicit moderation blocks are final. If all providers fail, the scoreboard keeps running, statistical answers and highlights remain available, and chat returns 503 when it cannot be moderated.
 
 ### Keeping the simulator reliable
 

@@ -9,5 +9,12 @@
     "allowImportingTsExtensions": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["client", "server", "tests", "shared", "vite.config.ts"]
+  "include": [
+    "client",
+    "server",
+    "tests",
+    "scripts",
+    "shared",
+    "vite.config.ts"
+  ]
 }

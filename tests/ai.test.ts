@@ -1,4 +1,4 @@
-﻿import { test, expect, vi, afterEach } from "vitest";
+import { test, expect, vi, afterEach } from "vitest";
 import { ai } from "../server/ai";
 import { deliver, initial } from "../shared/cricket";
 afterEach(() => {
@@ -6,16 +6,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 test("validates provider output, caches commentary, refuses unrelated stats and fails closed", async () => {
+  for (const k of [
+    "GROQ_API_KEY",
+    "GEMINI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "CLOUDFLARE_BACKUP_API_TOKEN",
+  ])
+    vi.stubEnv(k, undefined);
+  vi.stubEnv("FRESH_COMMENTARY", "false");
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "test");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test");
-  const results = [
-    "{bat} scores four!",
-    "{bat} takes 99 runs!",
-    "BLOCK",
-    "ALLOW",
-    "top",
-    "score",
-  ];
+  const results = ["{bat} scores four!", "BLOCK", "ALLOW", "top", "score"];
   const mock = vi.fn(async () =>
     Response.json({
       result: { choices: [{ message: { content: results.shift() } }] },
