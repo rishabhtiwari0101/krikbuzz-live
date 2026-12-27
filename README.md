@@ -1,5 +1,9 @@
 # Krikbuzz Live
 
+[Live match](https://krikbuzz-live-production-79ce1eb2.up.railway.app) | [Health](https://krikbuzz-live-production-79ce1eb2.up.railway.app/api/health)
+
+Railway runs the primary simulator. For local development, use a separate database or an isolated checkout without the production .env. Two simulators must never share the same match database.
+
 India vs Australia, simulated T20. One Node process hosts the web app, JSON API, WebSocket room and a delivery every 2.5 seconds. The teams and match are fictional.
 
 See [Sign-in and free deployment](DEPLOYMENT.md) for passkeys, Supabase providers, Railway setup and handover checks.
@@ -28,7 +32,7 @@ The Cloudflare Workers AI adapter defaults to `@cf/google/gemma-4-26b-a4b-it`. U
 
 1. Create a Supabase Free project. Keep the database password private. Use its direct PostgreSQL connection URI with TLS, URL-encoding password characters. Direct connectivity may require IPv6. For IPv4 use a session connection supporting session-level SET search_path. The app checks the effective schema and refuses to create its tables in public. The database user needs permission to create the krikbuzz schema and tables. Keep that schema outside Supabase's Data API.
 2. Create a Cloudflare Workers AI token with inference permissions. Use the account ID and token only in the backend environment. Leave billing on the free plan.
-3. Connect this repository to one Railway service on the free plan. Use Node 24, one replica, and the included railway.toml. Set NODE_ENV=production, DATABASE_URL, JWT_SECRET (at least 32 random characters), ADMIN_EMAIL, ADMIN_PASSWORD, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN. Let Railway supply PORT. Verify outbound connectivity during the trial. Keep provider spending caps in place during evaluation.
+3. Connect this repository to one Railway service on the free plan. Use Node 24 and one replica. Configure the build, start and health check in service settings as described in [DEPLOYMENT.md](DEPLOYMENT.md). Set NODE_ENV=production, DATABASE_URL, JWT_SECRET (at least 32 random characters), ADMIN_EMAIL, ADMIN_PASSWORD, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN. Let Railway supply PORT. Verify outbound connectivity during the trial. Keep provider spending caps in place during evaluation.
 4. Generate the Railway domain. Check /api/health, then /api/matches/demo twice three seconds apart. Confirm state.seq increases, ai is true, chat accepts a safe message and rejects abuse, and commentary updates. Run `npm run load -- https://YOUR-DOMAIN` against your own instance.
 5. Monitor the account usage dashboards, database size and application logs. Keep paid upgrades disabled. Resource exhaustion, sleeping and quota limits can interrupt this demo. At 34,560 balls per day, storage will eventually fill. No history is automatically deleted. Export before reaching the limit. Never claim continuous hosting from a capped free tier.
 6. If Railway cannot reach the external services, Render Free can run the same build and start commands. Its idle suspension will interrupt the simulator. For an attended local demo use an approved temporary tunnel only with production auth, moderation and database settings.
