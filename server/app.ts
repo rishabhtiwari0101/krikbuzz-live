@@ -2,11 +2,11 @@ import { pushService, subscription, recap } from "./bonus";
 import { publisher } from "./relay";
 import "dotenv/config";
 import { DeliveryJournal } from "./journal";
-import express, { type RequestHandler } from "express";
+import express from "express";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
+import { installAuth } from "./auth";
 import { WebSocketServer, WebSocket } from "ws";
 import { z, ZodError } from "zod";
 import { database, type Query } from "./db";
@@ -277,7 +277,17 @@ export async function createApp(testing = false) {
       ? new DeliveryJournal(env.DATABASE_URL, persist)
       : null;
   for (const r of journal?.rows() || []) {
-    if (r.event.seq <= current.seq) continue;
+    if (r.event.seq <= current.seq) {
+      const [saved] = await balls(r.event.seq - 1, r.event.seq);
+      if (
+        saved?.createdAt !== r.event.createdAt ||
+        saved.outcome !== r.event.outcome
+      )
+        throw Error(
+          "Local delivery conflicts with the stored match. Stop other writers and reconcile the queue before starting.",
+        );
+      continue;
+    }
     if (r.event.seq !== current.seq + 1)
       throw Error("Gap in pending deliveries");
     advance(r);
@@ -337,64 +347,14 @@ export async function createApp(testing = false) {
     limits.set(key, [...hits, now]);
   }
   const sweep = setInterval(() => {
+    void q("DELETE FROM auth_sessions WHERE expires < now()").catch(() =>
+      console.warn("Session cleanup deferred"),
+    );
     for (const [key, h] of limits)
       if (Date.now() - h.at(-1)! > 60000) limits.delete(key);
   }, 60000);
-  const auth: RequestHandler = async (req, res, next) => {
-    let uid;
-    try {
-      uid = Number(
-        (
-          jwt.verify(
-            req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1] || "",
-            secret,
-          ) as jwt.JwtPayload
-        ).sub,
-      );
-    } catch {
-      fail(401, "Sign in first");
-    }
-    res.locals.user = (
-      await q("SELECT id,name,role FROM users WHERE id=$1", [uid])
-    )[0];
-    if (!res.locals.user) fail(401, "Invalid account");
-    next();
-  };
+  const auth = installAuth(app, q, secret, limited, testing ? {} : env);
   app.get("/api/health", (_, res) => res.json({ status: "ok" }));
-  const login = z.object({
-    email: z.string().trim().email().max(254).toLowerCase(),
-    password: z
-      .string()
-      .min(6)
-      .max(72)
-      .refine((v) => Buffer.byteLength(v) <= 72),
-  });
-  for (const path of ["signup", "login"])
-    app.post("/api/auth/" + path, async (req, res) => {
-      limited("auth" + req.ip, 60, 60000);
-      const { email, password } = login.parse(req.body);
-      let user;
-      if (path === "signup") {
-        const name = z.string().trim().min(1).max(50).parse(req.body.name);
-        user = (
-          await q(
-            "INSERT INTO users(email,hash,name,role) VALUES($1,$2,$3,'fan') ON CONFLICT DO NOTHING RETURNING id,email,name,role",
-            [email, await bcrypt.hash(password, 10), name],
-          )
-        )[0];
-        if (!user) fail(409, "Email already registered");
-      } else {
-        const row = (await q("SELECT * FROM users WHERE email=$1", [email]))[0];
-        if (!row || !(await bcrypt.compare(password, row.hash)))
-          fail(401, "Invalid email or password");
-        const { hash, ...safe } = row;
-        user = safe;
-      }
-      res.json({
-        user,
-        token: jwt.sign({ sub: String(user.id) }, secret, { expiresIn: "24h" }),
-      });
-    });
   app.get("/api/matches", async (_, res) =>
     res.json({
       matches: [

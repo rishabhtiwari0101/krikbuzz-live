@@ -2,6 +2,8 @@
 
 India vs Australia, simulated T20. One Node process hosts the web app, JSON API, WebSocket room and a delivery every 2.5 seconds. The teams and match are fictional.
 
+See [Sign-in and free deployment](DEPLOYMENT.md) for passkeys, Supabase providers, Railway setup and handover checks.
+
 ## Run locally
 
 Use Node 24 and npm. From the project root run
@@ -52,7 +54,7 @@ Use free-tier accounts with billing disabled. A configured provider may receive 
 
 ### Keeping the simulator reliable
 
-For hosted deployments, mount a persistent volume at the project?s .pending directory (typically /app/.pending). Without persistent storage a replacement container can lose deliveries that have not yet reached PostgreSQL. The queue is scoped to the configured database host, user and database name. Run only one writer. Wait for the queue to drain before switching machines. If the connection fails, chat and authentication can be unavailable, prediction submissions can return a retryable 409, and standings can lag. The simulator pauses at 250 unsynced balls to preserve ordered replay. Restart with the same storage to recover.
+For hosted deployments, mount a persistent volume at the project's .pending directory (typically /app/.pending). Without persistent storage a replacement container can lose deliveries that have not yet reached PostgreSQL. The queue is scoped to the configured database host, user and database name. Run only one writer. Wait for the queue to drain before switching machines. If the connection fails, chat and authentication can be unavailable, prediction submissions can return a retryable 409, and standings can lag. The simulator pauses at 250 unsynced balls to preserve ordered replay. Restart with the same storage to recover.
 
 ## Contract
 

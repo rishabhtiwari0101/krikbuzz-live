@@ -19,7 +19,7 @@ try {
   });
   const page = await context.newPage();
   page.on("pageerror", (e) => console.error(e));
-  await page.goto(process.env.BROWSER_URL || "http://127.0.0.1:3000");
+  await page.goto(process.env.BROWSER_URL || "http://localhost:3000");
   await page.locator(".badge.on").waitFor();
   await page.waitForFunction(
     async () => !!(await navigator.serviceWorker.getRegistration())?.active,
@@ -33,6 +33,7 @@ try {
     await page.evaluate(() => document.documentElement.scrollWidth <= 360),
   );
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.screenshot({ path: ".browser/login.png" });
   await page.getByText("New here?", { exact: false }).click();
   await page.getByPlaceholder("Display name").fill("Tester");
   await page
@@ -40,7 +41,28 @@ try {
     .fill("tester" + Date.now() + "@example.org");
   await page.getByPlaceholder("Password", { exact: false }).fill("example123");
   await page.locator("dialog .primary").click();
-  await page.getByText("Tester").first().waitFor();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await button("My account").click();
+  await button("Add a passkey").click();
+  await page
+    .getByText("Passkey added.", { exact: false })
+    .waitFor({ timeout: 7000 });
+  await button("Sign out").click();
+  await button("Sign in").click();
+  await button("Sign in with a passkey").click();
+  await button("My account").waitFor({ timeout: 7000 });
   await page
     .getByRole("button", { name: "Fan chat", exact: true })
     .first()
@@ -87,7 +109,7 @@ try {
   await context.setOffline(false);
   await page.locator(".badge.on").waitFor();
   console.log(
-    "Desktop, mobile, signup, chat, ask, offline refresh and reconnect passed",
+    "Desktop, mobile, signup, passkeys, logout, chat, ask, offline refresh and reconnect passed",
   );
 } finally {
   await browser.close();

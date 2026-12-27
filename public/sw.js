@@ -1,4 +1,4 @@
-const key = "krikbuzz-v2";
+const key = "krikbuzz-v3";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
@@ -35,7 +35,9 @@ self.addEventListener("fetch", (event) => {
   if (
     url.origin !== location.origin ||
     event.request.method !== "GET" ||
-    url.pathname.startsWith("/api")
+    url.pathname.startsWith("/api") ||
+    url.searchParams.has("code") ||
+    url.searchParams.has("error")
   )
     return;
   event.respondWith(

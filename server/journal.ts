@@ -10,6 +10,7 @@ type Delivery = ReturnType<typeof deliver>;
 // after the remote score, delivery and prediction settlement commit together.
 export class DeliveryJournal {
   private db: DatabaseSync;
+  private writer: DatabaseSync;
   private task?: Promise<void>;
   private closing = false;
   private retry?: NodeJS.Timeout;
@@ -23,6 +24,17 @@ export class DeliveryJournal {
       .update([host, username, pathname].join("|"))
       .digest("hex");
     mkdirSync(directory, { recursive: true });
+    // Hold a separate SQLite lock for the process lifetime. A crash frees it
+    // automatically without leaving a stale PID or locking the delivery log.
+    this.writer = new DatabaseSync(join(directory, key + ".writer"));
+    try {
+      this.writer.exec("BEGIN IMMEDIATE");
+    } catch {
+      this.writer.close();
+      throw Error(
+        "Another simulator already uses this delivery queue. Stop it first.",
+      );
+    }
     this.db = new DatabaseSync(join(directory, key + ".sqlite"));
     this.db.exec(
       "PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS pending(seq INTEGER PRIMARY KEY, payload TEXT NOT NULL)",
@@ -70,5 +82,6 @@ export class DeliveryJournal {
     clearTimeout(this.retry);
     await this.task;
     this.db.close();
+    this.writer.close();
   }
 }

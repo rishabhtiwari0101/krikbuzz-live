@@ -1,3 +1,4 @@
+import { Account, forget, useAccount } from "./account";
 import {
   Alerts,
   Voice,
@@ -13,7 +14,7 @@ import {
   Moon,
   MessageCircleQuestion,
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Activity,
@@ -21,7 +22,6 @@ import {
   Check,
   ChevronDown,
   LogIn,
-  LogOut,
   MessagesSquare,
   Radio,
   Send,
@@ -245,93 +245,6 @@ function Score({ s, balls }: { s: State; balls: Ball[] }) {
     </section>
   );
 }
-function Login({
-  close,
-  success,
-}: {
-  close: () => void;
-  success: (name: string) => void;
-}) {
-  const [signup, toggle] = useState(false),
-    [error, set] = useState(""),
-    [busy, wait] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    wait(true);
-    try {
-      const result = await api(
-        "/auth/" + (signup ? "signup" : "login"),
-        Object.fromEntries(new FormData(e.currentTarget)),
-      );
-      sessionStorage.setItem("token", result.token);
-      sessionStorage.setItem("user", result.user.name);
-      success(result.user.name);
-    } catch (e) {
-      set(String(e));
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <dialog ref={dialog} onCancel={close}>
-      <form onSubmit={submit} className="grid gap-4">
-        <h2>
-          {signup ? "Create account" : "Sign in"}
-          <button
-            type="button"
-            aria-label="Close"
-            className="ml-auto"
-            onClick={close}
-          >
-            <X />
-          </button>
-        </h2>
-        {signup && (
-          <input
-            required
-            name="name"
-            aria-label="Display name"
-            placeholder="Display name"
-            maxLength={50}
-          />
-        )}
-        <input
-          required
-          name="email"
-          type="email"
-          placeholder="Email"
-          aria-label="Email"
-        />
-        <input
-          required
-          name="password"
-          type="password"
-          minLength={6}
-          maxLength={72}
-          placeholder="Password · 6+ characters"
-          aria-label="Password"
-        />
-        {error && <small role="alert">{error}</small>}
-        <button className="primary" disabled={busy}>
-          {signup ? "Create account" : "Sign in"} <ArrowRight size={17} />
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            toggle(!signup);
-            set("");
-          }}
-        >
-          {signup ? "Already a fan? Sign in" : "New here? Create account"}
-        </button>
-      </form>
-    </dialog>
-  );
-}
 const tabs = [
   "Live feed",
   "Fan chat",
@@ -355,9 +268,8 @@ function App() {
     document.documentElement.dataset.theme = dark ? "night" : "day";
     localStorage.setItem("theme", dark ? "night" : "day");
   }, [dark]);
-  const [name, user] = useState(sessionStorage.getItem("user")),
-    [login, show] = useState(false),
-    [tab, select] = useState(0);
+  const { name, user, open: login, show } = useAccount();
+  const [tab, select] = useState(0);
   useEffect(() => {
     function scroll() {
       document.body.classList.toggle("scrolled", window.scrollY > 250);
@@ -401,7 +313,9 @@ function App() {
     }
   }, [error]);
   function logout() {
-    sessionStorage.clear();
+    forget();
+    save("");
+    write("");
     user(null);
   }
   async function action(kind: string, value: string) {
@@ -456,12 +370,12 @@ function App() {
             </button>
             <button
               className="signin"
-              aria-label={name ? "Sign out" : "Sign in"}
-              onClick={name ? logout : () => show(true)}
+              aria-label={name ? "My account" : "Sign in"}
+              onClick={() => show(true)}
             >
               {name ? (
                 <>
-                  {name.slice(0, 16)} <LogOut size={16} />
+                  {name.slice(0, 16)} <ChevronDown size={16} />
                 </>
               ) : (
                 <>
@@ -786,7 +700,9 @@ function App() {
         )}
       </main>
       {login && (
-        <Login
+        <Account
+          name={name}
+          logout={logout}
           close={() => show(false)}
           success={(n) => {
             user(n);

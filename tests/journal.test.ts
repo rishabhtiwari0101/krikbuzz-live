@@ -22,6 +22,9 @@ test("records balls during a stalled database and retries in order after restart
     },
     folder,
   );
+  expect(() => new DeliveryJournal(url, async () => {}, folder)).toThrow(
+    /Another simulator/,
+  );
   blocked.append(first);
   blocked.append(second);
   expect(blocked.rows()).toEqual([first, second]);

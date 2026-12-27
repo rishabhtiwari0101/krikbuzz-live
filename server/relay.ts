@@ -103,6 +103,7 @@ export async function replica(url: string, primary: string) {
         const r = await fetch(target, {
           method: req.method,
           headers: {
+            origin: req.get("origin") || "",
             authorization: req.get("authorization") || "",
             "content-type": "application/json",
           },

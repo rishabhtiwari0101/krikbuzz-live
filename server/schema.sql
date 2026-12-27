@@ -32,3 +32,17 @@ CREATE TABLE IF NOT EXISTS summaries(
 CREATE INDEX IF NOT EXISTS delivery_over ON balls(match,cycle,innings,over_no,seq);
 CREATE INDEX IF NOT EXISTS fan_picks ON predictions(uid,match,cycle,id DESC);
 CREATE INDEX IF NOT EXISTS ranked_picks ON predictions(match,cycle,uid) WHERE points IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS auth_sessions(
+ id uuid PRIMARY KEY,uid int NOT NULL REFERENCES users ON DELETE CASCADE,expires timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_by_user ON auth_sessions(uid);
+CREATE INDEX IF NOT EXISTS expired_sessions ON auth_sessions(expires);
+CREATE TABLE IF NOT EXISTS auth_identities(
+ subject uuid PRIMARY KEY, uid int NOT NULL UNIQUE REFERENCES users ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS passkeys(
+ id text PRIMARY KEY, uid int NOT NULL REFERENCES users ON DELETE CASCADE,
+ key_data text NOT NULL, sign_count bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS user_passkeys ON passkeys(uid);

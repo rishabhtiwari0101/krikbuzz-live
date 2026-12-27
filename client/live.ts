@@ -13,6 +13,13 @@ export async function api(path: string, data?: unknown) {
     signal: AbortSignal.timeout(10000),
   });
   const json = await res.json();
+  if (
+    res.status === 401 &&
+    token &&
+    token === sessionStorage.getItem("token") &&
+    json.error === "Sign in first"
+  )
+    window.dispatchEvent(new Event("expired"));
   if (!res.ok) throw Error(json.error || "Request failed");
   return json;
 }
