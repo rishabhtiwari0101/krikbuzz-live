@@ -17,7 +17,9 @@ test("validates provider output, caches commentary, refuses unrelated stats and 
     "score",
   ];
   const mock = vi.fn(async () =>
-    Response.json({ result: { response: results.shift() } }),
+    Response.json({
+      result: { choices: [{ message: { content: results.shift() } }] },
+    }),
   );
   vi.stubGlobal("fetch", mock);
   const query = vi.fn(async () => []);

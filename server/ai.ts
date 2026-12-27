@@ -54,7 +54,7 @@ export function answer(s: State, intent: string) {
             bat.runs +
             " runs from " +
             bat.balls +
-            " balls."
+            (bat.balls === 1 ? " ball." : " balls.")
         : refusal;
     case "score":
       return (
@@ -115,9 +115,10 @@ export async function ai(query: Query, testing: boolean) {
     const maximum =
       Number(env.AI_DAILY_NEURON_BUDGET || 10000) *
       { comment: 0.4, chat: 0.3, ask: 0.25 }[task];
-    const tokens = task === "comment" ? 64 : 8;
+    const tokens = task === "comment" ? 64 : 16;
     // Conservative local estimate. The provider enforces the account cap.
-    const cost = (prompt.length + 100) * 0.004625 + tokens * 0.030475;
+    const cost =
+      (Buffer.byteLength(prompt) + 100) * 0.009091 + tokens * 0.027273;
     if (usage[task] + cost > maximum) return "";
     usage[task] += cost;
     try {
@@ -125,7 +126,7 @@ export async function ai(query: Query, testing: boolean) {
         "https://api.cloudflare.com/client/v4/accounts/" +
           env.CLOUDFLARE_ACCOUNT_ID +
           "/ai/run/" +
-          (env.AI_MODEL || "@cf/meta/llama-3.2-3b-instruct"),
+          (env.AI_MODEL || "@cf/google/gemma-4-26b-a4b-it"),
         {
           method: "POST",
           headers: {
@@ -133,7 +134,9 @@ export async function ai(query: Query, testing: boolean) {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            prompt,
+            messages: [{ role: "user", content: prompt }],
+            chat_template_kwargs: { enable_thinking: false },
+            reasoning_effort: "none",
             max_tokens: tokens,
             temperature: task === "comment" ? 0.6 : 0,
           }),
@@ -141,7 +144,17 @@ export async function ai(query: Query, testing: boolean) {
         },
       );
       if (!res.ok) throw Error("AI HTTP " + res.status);
-      return String(((await res.json()) as any).result?.response || "").trim();
+      const { result } = (await res.json()) as {
+        result?: {
+          choices?: { message?: { content?: string } }[];
+          response?: string;
+        };
+      };
+      return (
+        result?.choices?.[0]?.message?.content ??
+        result?.response ??
+        ""
+      ).trim();
     } catch (e) {
       console.warn("AI unavailable", String(e));
       return "";

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { DeliveryJournal } from "./journal";
 import express, { type RequestHandler } from "express";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -76,6 +77,16 @@ export async function createApp(testing = false) {
       commentary: commentary || describe(event),
     }));
   }
+  // Only this simulator writes balls. Serve reconnect bursts without competing
+  // with the next delivery for database connections.
+  let current = await state();
+  const recent = await balls(Math.max(0, current.seq - 250), current.seq);
+  async function replay(since: number, until: number, limit = 2147483647) {
+    const tail = recent.filter((b) => b.seq > since && b.seq <= until);
+    const high = tail.length ? tail[0].seq - 1 : until;
+    const history = since < high ? await balls(since, high, limit) : [];
+    return history.concat(tail).slice(0, limit);
+  }
   async function ranks(cycle: number) {
     return q(
       "SELECT u.name,sum(p.points)::int points,count(*) FILTER(WHERE p.points=10)::int correct FROM predictions p JOIN users u ON p.uid=u.id WHERE p.match='demo' AND p.cycle=$1 AND p.points IS NOT NULL GROUP BY u.id ORDER BY points DESC,correct DESC,min(p.id) LIMIT 100",
@@ -121,10 +132,10 @@ export async function createApp(testing = false) {
     });
     void (async () => {
       let last = since.data;
-      const high = (await state()).seq;
+      const high = current.seq;
       if (last > high) return ws.close(1008, "Future cursor");
       while (last < high && ws.readyState === WebSocket.OPEN) {
-        const page = await balls(last, high, 250);
+        const page = await replay(last, high, 250);
         if (!page.length) throw Error("Missing replay");
         for (const b of page) {
           send(ws, JSON.stringify(b));
@@ -147,55 +158,118 @@ export async function createApp(testing = false) {
   let chain = Promise.resolve(),
     closing = false;
   const jobs = new Set<Promise<void>>();
+  let synced = current.seq;
+  async function persist(result: ReturnType<typeof deliver>) {
+    const b = result.event;
+    const scores = buckets.map((bucket) =>
+      result.completed ? points(bucket, result.final.lastOver!) : 0,
+    );
+    // This single statement is atomic. Only a successful advance can insert a
+    // ball, settle predictions or archive a completed innings.
+    const inserted = await q(
+      `
+        WITH advanced AS (
+          UPDATE matches SET state=$1::jsonb
+          WHERE id='demo' AND (state->>'seq')::int=$2::int - 1
+          RETURNING id
+        ), archive AS (
+          INSERT INTO innings(match,cycle,innings,state)
+          SELECT id,$3::int,$4::int,$7::jsonb FROM advanced WHERE $8::boolean
+        ), settle AS (
+          UPDATE predictions p SET points=CASE bucket
+            WHEN '0-5' THEN $10::int WHEN '6-10' THEN $11::int ELSE $12::int END
+          FROM advanced WHERE $9::boolean AND p.match=advanced.id
+            AND cycle=$3::int AND innings=$4::int AND over_no=$5::int AND points IS NULL
+        )
+        INSERT INTO balls(match,seq,cycle,innings,over_no,event)
+        SELECT id,$2::int,$3::int,$4::int,$5::int,$6::jsonb FROM advanced RETURNING seq
+      `,
+      [
+        JSON.stringify(result.next),
+        b.seq,
+        b.cycle,
+        b.innings,
+        b.over,
+        JSON.stringify(b),
+        result.ended ? JSON.stringify(result.final) : null,
+        result.ended,
+        result.completed || result.ended,
+        ...scores,
+      ],
+    );
+    if (!inserted.length) {
+      // A lost commit acknowledgement must not award points twice.
+      const previous = await q(
+        "SELECT event FROM balls WHERE match='demo' AND seq=$1",
+        [b.seq],
+      );
+      if (
+        previous[0]?.event.createdAt !== b.createdAt ||
+        previous[0]?.event.outcome !== b.outcome
+      )
+        throw Error("Another writer owns the match");
+    }
+    synced = b.seq;
+    const live = recent.find((event) => event.seq === b.seq);
+    if (live?.commentary && live.commentary !== describe(b)) {
+      await q("UPDATE balls SET commentary=$1 WHERE match='demo' AND seq=$2", [
+        live.commentary,
+        b.seq,
+      ]);
+    }
+    if (
+      journal &&
+      (result.completed || result.ended) &&
+      current.cycle === result.next.cycle
+    )
+      void ranks(current.cycle)
+        .then((leaderboard) => broadcast({ type: "leaderboard", leaderboard }))
+        .catch(console.error);
+  }
+  const journal: DeliveryJournal | null =
+    !testing && env.DATABASE_URL
+      ? new DeliveryJournal(env.DATABASE_URL, persist)
+      : null;
+  for (const r of journal?.rows() || []) {
+    if (r.event.seq <= current.seq) continue;
+    if (r.event.seq !== current.seq + 1)
+      throw Error("Gap in pending deliveries");
+    current = r.next;
+    recent.push({ ...r.event, commentary: describe(r.event) });
+    if (recent.length > 250) recent.shift();
+  }
+  journal?.start();
   function tick(outcome: Outcome = generate()) {
     const job = chain.then(async () => {
-      const result = await db.transaction(async (tx) => {
-        const s = await state(tx, true),
-          r = deliver(s, outcome),
-          b = r.event;
-        await tx(
-          "INSERT INTO balls(match,seq,cycle,innings,over_no,event) VALUES('demo',$1,$2,$3,$4,$5)",
-          [b.seq, b.cycle, b.innings, b.over, JSON.stringify(b)],
-        );
-        await tx("UPDATE matches SET state=$1 WHERE id='demo'", [
-          JSON.stringify(r.next),
-        ]);
-        if (r.ended)
-          await tx("INSERT INTO innings VALUES('demo',$1,$2,$3)", [
-            b.cycle,
-            b.innings,
-            JSON.stringify(r.final),
-          ]);
-        if (r.completed || r.ended) {
-          const scores = buckets.map((bucket) =>
-            r.completed ? points(bucket, r.final.lastOver!) : 0,
-          );
-          await tx(
-            "UPDATE predictions SET points=CASE bucket WHEN '0-5' THEN $1::int WHEN '6-10' THEN $2::int ELSE $3::int END WHERE match='demo' AND cycle=$4 AND innings=$5 AND over_no=$6 AND points IS NULL",
-            [...scores, b.cycle, b.innings, b.over],
-          );
-        }
-        return r;
-      });
+      if (current.seq - synced >= 250)
+        throw Error("Delivery queue full. Restore database connectivity.");
+      const result = deliver(current, outcome);
       const b = result.event;
+      if (journal) journal.append(result);
+      else await persist(result);
+      current = result.next;
       b.commentary = describe(b);
+      recent.push(b);
+      if (recent.length > 250) recent.shift();
       broadcast(b);
       broadcast({ type: "state", state: result.next });
       const task = bot
         .commentary(b)
         .then(async (text) => {
           if (text !== b.commentary && !closing) {
-            await q(
-              "UPDATE balls SET commentary=$1 WHERE match='demo' AND seq=$2",
-              [text, b.seq],
-            );
+            b.commentary = text;
             broadcast({ type: "commentary", seq: b.seq, text });
+            if (b.seq <= synced)
+              await q(
+                "UPDATE balls SET commentary=$1 WHERE match='demo' AND seq=$2",
+                [text, b.seq],
+              );
           }
         })
         .catch(console.error);
       jobs.add(task);
       void task.finally(() => jobs.delete(task));
-      if (result.completed || result.ended)
+      if (!journal && (result.completed || result.ended))
         broadcast({
           type: "leaderboard",
           leaderboard: await ranks(result.next.cycle),
@@ -281,7 +355,7 @@ export async function createApp(testing = false) {
           id: "demo",
           teams: ["India", "Australia"],
           status: "live",
-          state: await state(),
+          state: current,
         },
       ],
     }),
@@ -292,17 +366,19 @@ export async function createApp(testing = false) {
     next();
   });
   app.get(base, async (_, res) => {
-    const s = await state();
+    const s = current;
     res.json({
       id: "demo",
       state: s,
-      balls: await balls(Math.max(0, s.seq - 60), s.seq),
+      balls: recent.slice(-60),
       ai: bot.enabled,
       updatedAt: Date.now(),
     });
   });
   app.get(base + "/balls", async (req, res) =>
-    res.json({ balls: await balls(cursor.parse(req.query.since ?? 0)) }),
+    res.json({
+      balls: await replay(cursor.parse(req.query.since ?? 0), current.seq),
+    }),
   );
   app.post(base + "/simulate", auth, async (_, res) => {
     if (res.locals.user.role !== "admin") fail(403, "Admin only");
@@ -318,7 +394,8 @@ export async function createApp(testing = false) {
       .parse(req.body);
     await db.transaction(async (tx) => {
       const s = await state(tx, true),
-        target = predictFor(s);
+        target = predictFor(current);
+      if (s.seq !== current.seq) fail(409, "Score is syncing. Please retry.");
       if (target?.innings !== innings || target.over !== over)
         fail(409, "Prediction window closed");
       const rows = await tx(
@@ -338,7 +415,7 @@ export async function createApp(testing = false) {
     }),
   );
   app.get(base + "/leaderboard", async (_, res) =>
-    res.json({ leaderboard: await ranks((await state()).cycle) }),
+    res.json({ leaderboard: await ranks(current.cycle) }),
   );
   app.get(base + "/chat", async (_, res) =>
     res.json({
@@ -368,7 +445,7 @@ export async function createApp(testing = false) {
     limited("ask" + req.ip, 60, 60000);
     res.json({
       answer: await bot.ask(
-        await state(),
+        current,
         z.string().trim().min(1).max(250).parse(req.body.question),
       ),
     });
@@ -378,16 +455,14 @@ export async function createApp(testing = false) {
   app.use(((err, req, res, next) => {
     const status = err instanceof ZodError ? 400 : err.status || 500;
     if (status === 500) console.error(err);
-    res
-      .status(status)
-      .json({
-        error:
-          status === 400
-            ? "Check your input and try again."
-            : status === 500
-              ? "Service unavailable"
-              : err.message,
-      });
+    res.status(status).json({
+      error:
+        status === 400
+          ? "Check your input and try again."
+          : status === 500
+            ? "Service unavailable"
+            : err.message,
+    });
   }) as express.ErrorRequestHandler);
   let timer: NodeJS.Timeout | undefined;
   return {
@@ -409,6 +484,7 @@ export async function createApp(testing = false) {
       server.close();
       await chain;
       await Promise.allSettled(jobs);
+      await journal?.close();
       await db.close();
     },
   };

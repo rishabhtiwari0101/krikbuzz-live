@@ -11,11 +11,14 @@ export async function database(memory = false) {
     ? new Pool({
         connectionString: url,
         max: 5,
+        connectionTimeoutMillis: 10000,
+        query_timeout: 15000,
         onConnect: async (client) => {
           await client.query("SET search_path TO krikbuzz");
         },
       })
     : null;
+  pool?.on("error", () => console.warn("Idle PostgreSQL connection closed"));
   const local = pool ? null : new PGlite(memory ? "memory://" : ".data");
   const query: Query = async (sql, params = []) =>
     pool

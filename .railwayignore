@@ -1,0 +1,10 @@
+.env
+.env.*
+.git/
+.data/
+.browser/
+.pending/
+.railway/
+node_modules/
+dist/
+*.log
