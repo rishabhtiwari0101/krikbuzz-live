@@ -1,0 +1,23 @@
+import {readFileSync} from 'node:fs'
+import {Pool} from 'pg'
+import {PGlite} from '@electric-sql/pglite'
+import {initial} from '../shared/cricket'
+export type Query=(sql:string,params?:any[])=>Promise<any[]>
+export async function database(memory=false){
+const url=memory?undefined:process.env.DATABASE_URL
+if(!memory&&process.env.NODE_ENV==='production'&&!url)throw Error('Set DATABASE_URL for persistent hosting')
+const pool=url?new Pool({connectionString:url,max:5}):null
+const local=pool?null:new PGlite(memory?'memory://':'.data')
+const query:Query=async(sql,params=[])=>pool?(await pool.query(sql,params)).rows:(await local!.query(sql,params)).rows
+const schema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8')
+if(pool)await pool.query(schema)
+else await local!.exec(schema)
+await query("INSERT INTO matches VALUES('demo',$1) ON CONFLICT DO NOTHING",[JSON.stringify(initial())])
+async function transaction<T>(fn:(q:Query)=>Promise<T>){
+if(local)return local.transaction(tx=>fn(async(sql,p)=>(await tx.query(sql,p)).rows))
+const c=await pool!.connect()
+try{await c.query('BEGIN');const result=await fn(async(sql,p)=>(await c.query(sql,p)).rows);await c.query('COMMIT');return result}
+catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+}
+return {query,transaction,close:()=>pool?pool.end():local!.close()}
+}
